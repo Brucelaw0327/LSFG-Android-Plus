@@ -1,0 +1,15 @@
+[package]
+name = "lsfg-nnapi-postprocess"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+lsfg-nnapi-npu = { path = "../lsfg-nnapi-npu" }
+lsfg-log = { path = "../lsfg-log" }
+
+# These deps are referenced only from cfg(target_os = "android") code.
+[lints.cargo]
+unused_dependencies = "allow"

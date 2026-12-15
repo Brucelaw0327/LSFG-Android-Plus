@@ -1,0 +1,5 @@
+target/
+
+# Test-only files (not required to compile the APK)
+**/tests/
+README.md

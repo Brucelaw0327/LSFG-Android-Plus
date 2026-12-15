@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["lsfg-shader", "lsfg-framegen", "lsfg-postprocess", "lsfg-vk-probe", "lsfg-nnapi-npu", "lsfg-nnapi-postprocess", "lsfg-log", "lsfg-ahb", "lsfg-gpu-postprocess", "lsfg-render-utils", "lsfg-native"]
+
+[profile.release]
+lto = "thin"
