@@ -1129,6 +1129,7 @@ struct CaptureCadence {
     ema_ns: f64,
     ema_init: bool,
     consecutive_outliers: i32,
+    consecutive_dropped_gaps: i32,
 }
 
 impl CaptureCadence {
@@ -1137,6 +1138,7 @@ impl CaptureCadence {
             ema_ns: 0.0,
             ema_init: false,
             consecutive_outliers: 0,
+            consecutive_dropped_gaps: 0,
         }
     }
 }
@@ -1172,19 +1174,43 @@ fn compute_capture_interval_ns(
             cadence.ema_init = true;
             cadence.consecutive_outliers = 0;
         } else {
-            let k_outlier = outlier_ratio_micro as f64 / 1_000_000.0;
-            let outlier =
-                raw_ns > k_outlier * cadence.ema_ns || raw_ns * k_outlier < cadence.ema_ns;
-            if outlier {
-                cadence.consecutive_outliers += 1;
-                if cadence.consecutive_outliers >= 3 {
+            // A gap of ~N x the established cadence means N-1 captures were
+            // dropped (queue full), not that the source slowed down. Feeding
+            // that gap into the EMA stretches the pacing step, which causes
+            // more drops — a positive feedback loop.
+            let multiple = (raw_ns / cadence.ema_ns).round();
+            let dropped_gap = multiple >= 1.5
+                && multiple <= 4.0
+                && (raw_ns / multiple - cadence.ema_ns).abs() <= 0.35 * cadence.ema_ns;
+            if dropped_gap {
+                cadence.consecutive_dropped_gaps += 1;
+                if cadence.consecutive_dropped_gaps >= 6 {
+                    // Sustained slower cadence: accept as genuine.
                     cadence.ema_ns = raw_ns;
+                    cadence.consecutive_dropped_gaps = 0;
+                } else {
+                    let per_frame = (raw_ns / multiple).max(MIN_NS);
+                    let alpha = ema_alpha_micro as f64 / 1_000_000.0;
+                    cadence.ema_ns = alpha * per_frame + (1.0 - alpha) * cadence.ema_ns;
+                    raw_ns = per_frame;
+                }
+                cadence.consecutive_outliers = 0;
+            } else {
+                cadence.consecutive_dropped_gaps = 0;
+                let k_outlier = outlier_ratio_micro as f64 / 1_000_000.0;
+                let outlier =
+                    raw_ns > k_outlier * cadence.ema_ns || raw_ns * k_outlier < cadence.ema_ns;
+                if outlier {
+                    cadence.consecutive_outliers += 1;
+                    if cadence.consecutive_outliers >= 3 {
+                        cadence.ema_ns = raw_ns;
+                        cadence.consecutive_outliers = 0;
+                    }
+                } else {
+                    let alpha = ema_alpha_micro as f64 / 1_000_000.0;
+                    cadence.ema_ns = alpha * raw_ns + (1.0 - alpha) * cadence.ema_ns;
                     cadence.consecutive_outliers = 0;
                 }
-            } else {
-                let alpha = ema_alpha_micro as f64 / 1_000_000.0;
-                cadence.ema_ns = alpha * raw_ns + (1.0 - alpha) * cadence.ema_ns;
-                cadence.consecutive_outliers = 0;
             }
         }
 
@@ -3850,6 +3876,36 @@ mod tests {
             compute_capture_interval_ns(&mut c3, false, false, 100, 0, 0, 4_000_000, 125_000, 0, 3),
             0
         );
+    }
+
+    #[test]
+    fn capture_interval_dropped_gaps_do_not_inflate_ema() {
+        let mut c = CaptureCadence::new();
+        // Establish 30fps source cadence (33.3ms).
+        assert_eq!(
+            compute_capture_interval_ns(&mut c, false, true, 33_333_333, 0, 0, 3_000_000, 200_000, 0, 2),
+            33_333_333
+        );
+        // A dropped capture produces a 2x gap; EMA must stay near 33.3ms.
+        for k in 1..=5 {
+            let ts = 33_333_333 + k * 66_666_666;
+            let prev = ts - 66_666_666;
+            let v = compute_capture_interval_ns(
+                &mut c, false, true, ts, prev, 0, 3_000_000, 200_000, 0, 2,
+            );
+            assert!((v - 33_333_333).abs() < 2_000_000, "gap {k} produced {v}");
+        }
+        assert!((c.ema_ns - 33_333_333.0).abs() < 2_000_000.0);
+        // Sustained 2x gaps eventually mean the source really slowed down.
+        let mut ts = 33_333_333;
+        for _ in 0..8 {
+            let prev = ts;
+            ts += 66_666_666;
+            compute_capture_interval_ns(
+                &mut c, false, true, ts, prev, 0, 3_000_000, 200_000, 0, 2,
+            );
+        }
+        assert!(c.ema_ns > 55_000_000.0, "sustained slowdown ignored: {}", c.ema_ns);
     }
 
     #[test]
