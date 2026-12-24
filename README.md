@@ -86,15 +86,14 @@ Everything from upstream works as before; on top of it, this fork adds:
 
 The Android app pulls `framegen/` directly from the submodule via CMake
 `add_subdirectory()`. There is no separate prebuilt `.so` to ship — building
-the app builds the framegen library transparently for `arm64-v8a` and
-`x86_64`.
+the app builds the framegen library transparently for `arm64-v8a`.
 
 ## What it does
 
-- **Frame generation (LSFG_3_1 / LSFG_3_1P)** running on-GPU via AHardwareBuffer
+- **Frame generation (LSFG 4.0)** running on-GPU via AHardwareBuffer
   sharing between the app's Vulkan session and framegen's internal device.
 - **Live in-game settings drawer**: multiplier (2×–8×), flow scale (0.25–1.0),
-  performance mode, anti-artifacts, bypass, vsync alignment with slack
+  anti-artifacts, bypass, vsync alignment with slack
   control, pacing presets, target FPS cap, queue depth, EMA jitter smoothing.
   Most parameters re-init the native context on the fly; bypass / pacing /
   Shizuku timing have hot-apply paths that don't drop the session.
@@ -143,7 +142,7 @@ The APK lands in
 Install with `adb install`.
 
 Toolchain: Android Studio Ladybug+, NDK 27.0.12077973, CMake 3.22.1, JDK 17,
-C++20. ABIs: `arm64-v8a` (production) and `x86_64` (emulator only).
+C++20. ABI: `arm64-v8a` only.
 `minSdk=34` (Android 14), `targetSdk=35` (Android 15). **Android 14 or newer is required.**
 
 CMake automatically resolves the submodule via the relative path

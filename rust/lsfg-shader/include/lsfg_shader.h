@@ -30,6 +30,7 @@ uint32_t lsfg_shader_name_to_resource_id_fp16(const char *name);
 uint32_t lsfg_shader_name_to_resource_id_fp32_spirv(const char *name);
 
 bool lsfg_shader_fp16_available(const char *cache_dir);
+bool lsfg_shader_half_variant_exists(const char *name);
 bool lsfg_shader_fp32_spirv_available(const char *cache_dir);
 
 // Returns a newly allocated buffer (release with lsfg_shader_free), or NULL on

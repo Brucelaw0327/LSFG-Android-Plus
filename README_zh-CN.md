@@ -65,14 +65,14 @@ LSFG-Android 将 [`lsfg-vk`](https://github.com/PancakeTAS/lsfg-vk) 的 Vulkan
 | [`lsfg-vk-android/`](lsfg-vk-android/) | 子模块。基于 [`lsfg-vk`](https://github.com/PancakeTAS/lsfg-vk) 1.0.0 的分支，叠加了 Android 专属补丁（基于 AHardwareBuffer 的图像共享、`createContextFromAHB`、`waitIdle`）。所有补丁均以 `#ifdef __ANDROID__` 保护，原 Linux 构建路径不受影响。 |
 
 Android app 通过 CMake `add_subdirectory()` 直接引用子模块中的 `framegen/`，
-不随仓库分发预编译 `.so` —— 构建 app 时会透明地为 `arm64-v8a` 和 `x86_64`
+不随仓库分发预编译 `.so` —— 构建 app 时会透明地为 `arm64-v8a`
 编译 framegen 库。
 
 ## 功能一览
 
-- **帧生成（LSFG_3_1 / LSFG_3_1P）**：通过 app Vulkan 会话与 framegen 内部设备
+- **帧生成（LSFG 4.0）**：通过 app Vulkan 会话与 framegen 内部设备
   之间的 AHardwareBuffer 共享，全程在 GPU 上运行。
-- **游戏内实时设置抽屉**：倍率（2×–8×）、flow scale（0.25–1.0）、性能模式、
+- **游戏内实时设置抽屉**：倍率（2×–8×）、flow scale（0.25–1.0）、
   抗伪影、bypass、带 slack 调节的垂直同步对齐、节奏预设、目标 FPS 上限、
   队列深度、EMA 抖动平滑。多数参数即时重建 native 上下文；bypass / 节奏 /
   Shizuku 计时支持热应用，不会中断会话。
@@ -112,7 +112,7 @@ APK 输出位于
 用 `adb install` 安装。
 
 工具链：Android Studio Ladybug+、NDK 27.0.12077973、CMake 3.22.1、JDK 17、
-C++20。ABI：`arm64-v8a`（正式）与 `x86_64`（仅模拟器）。
+C++20。ABI：仅 `arm64-v8a`。
 `minSdk=34`（Android 14），`targetSdk=35`（Android 15）。**系统要求 Android 14 及以上。**
 
 CMake 通过 JNI 源码中的相对路径 `../../../../../lsfg-vk-android` 自动解析

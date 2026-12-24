@@ -567,6 +567,12 @@ pub fn fp16_shaders_available(cache_dir: &str) -> bool {
         .all(|n| has_cached_spirv(cache_dir, &format!("half/{n}")))
 }
 
+/// Upstream only provides half variants for alpha/beta/gamma/delta/epsilon;
+/// mipmaps0/1, prepare and generate0/1/2 intentionally stay full precision.
+pub fn has_half_variant(name: &str) -> bool {
+    V4_HALF_SHADER_NAMES.contains(&name)
+}
+
 /// Same as `v4_shaders_available` (v4.0 has no separate FP32 cache).
 pub fn fp32_spirv_shaders_available(cache_dir: &str) -> bool {
     v4_shaders_available(cache_dir)
@@ -639,6 +645,11 @@ pub unsafe extern "C" fn lsfg_shader_name_to_resource_id_fp32_spirv(name: *const
 #[no_mangle]
 pub unsafe extern "C" fn lsfg_shader_fp16_available(cache_dir: *const c_char) -> bool {
     cstr_to_str(cache_dir).map(fp16_shaders_available).unwrap_or(false)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lsfg_shader_half_variant_exists(name: *const c_char) -> bool {
+    cstr_to_str(name).map(has_half_variant).unwrap_or(false)
 }
 
 #[no_mangle]

@@ -341,6 +341,7 @@ mod ext {
         ) -> i32;
 
         pub fn lsfg_shader_fp16_available(cache_dir: *const c_char) -> bool;
+        pub fn lsfg_shader_half_variant_exists(name: *const c_char) -> bool;
         pub fn lsfg_shader_load_spirv_by_name(
             cache_dir: *const c_char,
             name: *const c_char,
@@ -627,6 +628,9 @@ mod ext {
     }
 
     pub unsafe fn lsfg_shader_fp16_available(_cache_dir: *const c_char) -> bool {
+        false
+    }
+    pub unsafe fn lsfg_shader_half_variant_exists(_name: *const c_char) -> bool {
         false
     }
     pub unsafe fn lsfg_shader_load_spirv_by_name(
@@ -1282,7 +1286,12 @@ unsafe extern "C" fn shader_loader_trampoline(
     let name_str = CStr::from_ptr(name_ptr).to_string_lossy().into_owned();
     let explicit_half = name_str.starts_with("half/");
     let base_name = name_str.strip_prefix("half/").unwrap_or(&name_str);
-    let use_half = explicit_half || ctx.use_half;
+    // Upstream keeps mipmaps/prepare/generate at full precision; only probe
+    // half/ for the 49 shaders that actually have half variants.
+    let use_half = (explicit_half || ctx.use_half)
+        && CString::new(base_name)
+            .map(|c| ext::lsfg_shader_half_variant_exists(c.as_ptr()))
+            .unwrap_or(false);
     let half_c = if use_half && !explicit_half {
         CString::new(format!("half/{base_name}")).ok()
     } else {
@@ -2971,26 +2980,30 @@ unsafe fn worker_thread() {
                 let img = wk.in_slot[new_slot];
                 timed_blit(&mut wk, img);
             } else if !wk.outputs.is_empty() && capture_interval_ns != 0 {
-                let now = now_ns();
-                // Spread all outputs (generated + real) evenly across the full
-                // capture interval. Using only the leftover budget after frame
-                // work bunches the two frames into ~7ms then idles ~25ms,
-                // which causes pair/skip flicker on a 60Hz display.
                 let slot_count = wk.outputs.len() as i64 + 1;
-                let step = capture_interval_ns / slot_count;
-                let mut deadline = now;
-                let mut last_posted_at = now;
+                // Reserve time for the final blit so the whole cycle fits inside
+                // the capture interval.
+                let blit_reserve_ns = 3_000_000i64.min(capture_interval_ns / 4);
+                let step = (capture_interval_ns - blit_reserve_ns) / slot_count;
+                // Anchor output deadlines to the start of this frame's work:
+                // copy + present + waitIdle already consume ~17ms of a ~33ms
+                // capture interval. Anchoring to now_ns() afterwards adds a full
+                // step on top, so wallEnd exceeds the source interval, the
+                // queue backs up and posted FPS falls below multiplier * real.
+                let mut deadline = frame_work_started_ns;
+                let mut last_posted_at = frame_work_started_ns;
                 for i in 0..wk.outputs.len() {
                     let o = wk.outputs[i];
-                    timed_blit(&mut wk, o);
-                    last_posted_at = now_ns();
                     deadline += step;
                     if step > 0 {
                         deadline = sleep_until_vsync_aligned(deadline, last_posted_at, step);
                     }
+                    timed_blit(&mut wk, o);
+                    last_posted_at = now_ns();
                 }
+                deadline += step;
                 if step > 0 {
-                    sleep_until_vsync_aligned(now_ns(), last_posted_at, step);
+                    sleep_until_vsync_aligned(deadline, last_posted_at, step);
                 }
                 let real_img = wk.in_slot[new_slot];
                 timed_blit(&mut wk, real_img);
