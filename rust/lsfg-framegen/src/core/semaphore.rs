@@ -56,6 +56,12 @@ impl Semaphore {
 
     pub fn new_with_fd(device: &Device, fd: i32) -> Result<Self, VulkanError> {
         let core = device.core_arc();
+        if !core.external_semaphore_fd {
+            return Err(VulkanError::new(
+                vk::Result::ERROR_EXTENSION_NOT_PRESENT,
+                "VK_KHR_external_semaphore_fd is not available",
+            ));
+        }
         let export_info = vk::ExportSemaphoreCreateInfo {
             handle_types: vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD,
             ..Default::default()

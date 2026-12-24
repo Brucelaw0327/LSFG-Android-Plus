@@ -127,10 +127,9 @@ mod sys {
             dll_path: *const c_char,
             cache_dir: *const c_char,
         ) -> i32;
-        pub fn lsfg_shader_load_cached_spirv(
+        pub fn lsfg_shader_load_spirv_by_name(
             cache_dir: *const c_char,
-            res_id: u32,
-            source: u32,
+            name: *const c_char,
             out_len: *mut usize,
         ) -> *mut u8;
         pub fn lsfg_shader_free(ptr: *mut u8, len: usize);
@@ -167,10 +166,9 @@ mod sys {
     ) -> i32 {
         -1
     }
-    pub unsafe fn lsfg_shader_load_cached_spirv(
+    pub unsafe fn lsfg_shader_load_spirv_by_name(
         _cache_dir: *const c_char,
-        _res_id: u32,
-        _source: u32,
+        _name: *const c_char,
         out_len: *mut usize,
     ) -> *mut u8 {
         if !out_len.is_null() {
@@ -266,7 +264,40 @@ pub unsafe extern "system" fn Java_com_lsfg_android_session_NativeBridge_probeSh
     cache_dir: JString,
 ) -> JInt {
     let cache = jstring_cstring(env, cache_dir);
-    sys::lsfg_vk_probe_shaders(cache.as_ptr() as *const c_char)
+    let dir = match std::ffi::CStr::from_bytes_until_nul(&cache) {
+        Ok(s) => std::path::PathBuf::from(s.to_string_lossy().into_owned()),
+        Err(_) => return -11,
+    };
+    // LSFG 4.0 cache: 55 full-precision <name>.spv + 49 half/<name>.spv.
+    let mut full = 0usize;
+    let mut half = 0usize;
+    for (subdir, count) in [(None, &mut full), (Some("half"), &mut half)] {
+        let path = match subdir {
+            Some(s) => dir.join(s),
+            None => dir.clone(),
+        };
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return -11;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) != Some("spv") {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&p) else {
+                return -11;
+            };
+            if bytes.len() < 20 || &bytes[..4] != [0x03, 0x02, 0x23, 0x07] {
+                return -12;
+            }
+            *count += 1;
+        }
+    }
+    if full < 55 || half < 49 {
+        -11
+    } else {
+        0
+    }
 }
 
 #[no_mangle]
@@ -316,7 +347,11 @@ pub unsafe extern "system" fn Java_com_lsfg_android_session_NativeBridge_initCon
 
     // Sanity check: at least one cached SPIR-V file must exist.
     let mut probe_len = 0usize;
-    let probe = sys::lsfg_shader_load_cached_spirv(cache_ptr, 255, 0, &mut probe_len);
+    let probe = sys::lsfg_shader_load_spirv_by_name(
+        cache_ptr,
+        b"lsfg4.0-mipmaps1\0".as_ptr() as *const c_char,
+        &mut probe_len,
+    );
     if probe.is_null() || probe_len == 0 {
         if !probe.is_null() {
             sys::lsfg_shader_free(probe, probe_len);

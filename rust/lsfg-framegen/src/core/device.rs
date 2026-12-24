@@ -34,6 +34,8 @@ pub(crate) struct DeviceCore {
     pub(crate) compute_queue: vk::Queue,
     pub(crate) null_descriptor_supported: bool,
     pub(crate) api13: bool,
+    pub(crate) shader_float16: bool,
+    pub(crate) external_semaphore_fd: bool,
     pub(crate) pipeline_cache: Option<vk::PipelineCache>,
     pipeline_cache_path: Option<PathBuf>,
 }
@@ -164,6 +166,22 @@ impl Device {
         let has_robustness2 = has_extension(&available_extensions, c"VK_EXT_robustness2");
         if has_robustness2 {
             enabled_extensions.push(c"VK_EXT_robustness2");
+        }
+
+        // Optional FD extensions: required for OPAQUE_FD external images and
+        // importing/exporting sync FDs, but not all Android drivers advertise
+        // them (AHB import works without VK_KHR_external_memory_fd).
+        let external_memory_fd =
+            has_extension(&available_extensions, c"VK_KHR_external_memory_fd");
+        if external_memory_fd {
+            enabled_extensions.push(c"VK_KHR_external_memory_fd");
+        }
+        let external_semaphore = has_extension(&available_extensions, c"VK_KHR_external_semaphore");
+        let external_semaphore_fd = external_semaphore
+            && has_extension(&available_extensions, c"VK_KHR_external_semaphore_fd");
+        if external_semaphore_fd {
+            enabled_extensions.push(c"VK_KHR_external_semaphore");
+            enabled_extensions.push(c"VK_KHR_external_semaphore_fd");
         }
 
         let has_sync2_ext = has_extension(&available_extensions, c"VK_KHR_synchronization2");
@@ -347,6 +365,8 @@ impl Device {
             compute_queue,
             null_descriptor_supported: has_robustness2,
             api13,
+            shader_float16: has_float16,
+            external_semaphore_fd,
             pipeline_cache,
             pipeline_cache_path: stored_cache_path,
         });
@@ -398,6 +418,14 @@ impl Device {
 
     pub fn supports_null_descriptor(&self) -> bool {
         self.core.null_descriptor_supported
+    }
+
+    pub fn supports_float16(&self) -> bool {
+        self.core.shader_float16
+    }
+
+    pub fn supports_external_semaphore_fd(&self) -> bool {
+        self.core.external_semaphore_fd
     }
 
     pub fn get_fallback_descriptor_image(&self) -> Option<&Image> {

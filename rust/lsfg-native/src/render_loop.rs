@@ -1,6 +1,6 @@
 //! Rust port of LSFG-Android-Application/app/src/main/cpp/lsfg_render_loop.cpp.
 //!
-//! Worker thread, ping-pong AHB input slots, framegen (LSFG_3_1 / LSFG_3_1P),
+//! Worker thread, ping-pong AHB input slots, framegen (LSFG 4.0),
 //! WSI swapchain output with CPU-blit fallback, post-processing stages,
 //! pacing/vsync sleep, Shizuku timing and profiling counters. External crates
 //! are called through their C ABI headers so there is no duplicate staticlib
@@ -340,25 +340,17 @@ mod ext {
             h: u32,
         ) -> i32;
 
-        pub fn lsfg_shader_name_to_resource_id(name: *const c_char) -> u32;
-        pub fn lsfg_shader_name_to_resource_id_fp16(name: *const c_char) -> u32;
-        pub fn lsfg_shader_name_to_resource_id_fp32_spirv(name: *const c_char) -> u32;
         pub fn lsfg_shader_fp16_available(cache_dir: *const c_char) -> bool;
-        pub fn lsfg_shader_fp32_spirv_available(cache_dir: *const c_char) -> bool;
-        pub fn lsfg_shader_load_cached_spirv(
+        pub fn lsfg_shader_load_spirv_by_name(
             cache_dir: *const c_char,
-            res_id: u32,
-            source: u32,
+            name: *const c_char,
             out_len: *mut usize,
         ) -> *mut u8;
         pub fn lsfg_shader_free(ptr: *mut u8, len: usize);
 
-        pub fn lsfg_vk_device_supports_float16() -> i32;
-        pub fn lsfg_vk_device_supports_vulkan_memory_model() -> i32;
-
         pub fn lsfg_set_pipeline_cache_path(path: *const c_char);
         pub fn lsfg_get_last_error() -> *const c_char;
-        pub fn lsfg_3_1_initialize(
+        pub fn lsfg_4_0_initialize(
             device_uuid: u64,
             is_hdr: i32,
             flow_scale: f32,
@@ -366,7 +358,16 @@ mod ext {
             loader: Option<ShaderLoaderCb>,
             user_data: *mut c_void,
         ) -> i32;
-        pub fn lsfg_3_1_create_context_from_ahb(
+        pub fn lsfg_4_0_create_context(
+            in0: i32,
+            in1: i32,
+            out_n: *const i32,
+            out_count: usize,
+            width: u32,
+            height: u32,
+            format: i32,
+        ) -> i32;
+        pub fn lsfg_4_0_create_context_from_ahb(
             in0: *mut c_void,
             in1: *mut c_void,
             out_n: *const *mut c_void,
@@ -375,41 +376,16 @@ mod ext {
             height: u32,
             format: i32,
         ) -> i32;
-        pub fn lsfg_3_1_present_context(
+        pub fn lsfg_4_0_present_context(
             id: i32,
             in_sem: i32,
             out_sem: *const i32,
             out_sem_count: usize,
+            swap_inputs: i32,
         ) -> i32;
-        pub fn lsfg_3_1_delete_context(id: i32) -> i32;
-        pub fn lsfg_3_1_finalize();
-        pub fn lsfg_3_1_wait_idle();
-        pub fn lsfg_3_1p_initialize(
-            device_uuid: u64,
-            is_hdr: i32,
-            flow_scale: f32,
-            generation_count: u64,
-            loader: Option<ShaderLoaderCb>,
-            user_data: *mut c_void,
-        ) -> i32;
-        pub fn lsfg_3_1p_create_context_from_ahb(
-            in0: *mut c_void,
-            in1: *mut c_void,
-            out_n: *const *mut c_void,
-            out_count: usize,
-            width: u32,
-            height: u32,
-            format: i32,
-        ) -> i32;
-        pub fn lsfg_3_1p_present_context(
-            id: i32,
-            in_sem: i32,
-            out_sem: *const i32,
-            out_sem_count: usize,
-        ) -> i32;
-        pub fn lsfg_3_1p_delete_context(id: i32) -> i32;
-        pub fn lsfg_3_1p_finalize();
-        pub fn lsfg_3_1p_wait_idle();
+        pub fn lsfg_4_0_delete_context(id: i32) -> i32;
+        pub fn lsfg_4_0_finalize();
+        pub fn lsfg_4_0_wait_idle();
 
         pub fn ANativeWindow_acquire(window: *mut c_void);
         pub fn ANativeWindow_release(window: *mut c_void);
@@ -650,25 +626,12 @@ mod ext {
         0
     }
 
-    pub unsafe fn lsfg_shader_name_to_resource_id(_name: *const c_char) -> u32 {
-        0
-    }
-    pub unsafe fn lsfg_shader_name_to_resource_id_fp16(_name: *const c_char) -> u32 {
-        0
-    }
-    pub unsafe fn lsfg_shader_name_to_resource_id_fp32_spirv(_name: *const c_char) -> u32 {
-        0
-    }
     pub unsafe fn lsfg_shader_fp16_available(_cache_dir: *const c_char) -> bool {
         false
     }
-    pub unsafe fn lsfg_shader_fp32_spirv_available(_cache_dir: *const c_char) -> bool {
-        false
-    }
-    pub unsafe fn lsfg_shader_load_cached_spirv(
+    pub unsafe fn lsfg_shader_load_spirv_by_name(
         _cache_dir: *const c_char,
-        _res_id: u32,
-        _source: u32,
+        _name: *const c_char,
         out_len: *mut usize,
     ) -> *mut u8 {
         if !out_len.is_null() {
@@ -678,18 +641,11 @@ mod ext {
     }
     pub unsafe fn lsfg_shader_free(_ptr: *mut u8, _len: usize) {}
 
-    pub unsafe fn lsfg_vk_device_supports_float16() -> i32 {
-        0
-    }
-    pub unsafe fn lsfg_vk_device_supports_vulkan_memory_model() -> i32 {
-        0
-    }
-
     pub unsafe fn lsfg_set_pipeline_cache_path(_path: *const c_char) {}
     pub unsafe fn lsfg_get_last_error() -> *const c_char {
         b"stub error\0".as_ptr() as *const c_char
     }
-    pub unsafe fn lsfg_3_1_initialize(
+    pub unsafe fn lsfg_4_0_initialize(
         _device_uuid: u64,
         _is_hdr: i32,
         _flow_scale: f32,
@@ -699,7 +655,19 @@ mod ext {
     ) -> i32 {
         -1
     }
-    pub unsafe fn lsfg_3_1_create_context_from_ahb(
+    #[allow(dead_code)]
+    pub unsafe fn lsfg_4_0_create_context(
+        _in0: i32,
+        _in1: i32,
+        _out_n: *const i32,
+        _out_count: usize,
+        _width: u32,
+        _height: u32,
+        _format: i32,
+    ) -> i32 {
+        -1
+    }
+    pub unsafe fn lsfg_4_0_create_context_from_ahb(
         _in0: *mut c_void,
         _in1: *mut c_void,
         _out_n: *const *mut c_void,
@@ -710,53 +678,20 @@ mod ext {
     ) -> i32 {
         -1
     }
-    pub unsafe fn lsfg_3_1_present_context(
+    pub unsafe fn lsfg_4_0_present_context(
         _id: i32,
         _in_sem: i32,
         _out_sem: *const i32,
         _out_sem_count: usize,
+        _swap_inputs: i32,
     ) -> i32 {
         -1
     }
-    pub unsafe fn lsfg_3_1_delete_context(_id: i32) -> i32 {
+    pub unsafe fn lsfg_4_0_delete_context(_id: i32) -> i32 {
         -1
     }
-    pub unsafe fn lsfg_3_1_finalize() {}
-    pub unsafe fn lsfg_3_1_wait_idle() {}
-    pub unsafe fn lsfg_3_1p_initialize(
-        _device_uuid: u64,
-        _is_hdr: i32,
-        _flow_scale: f32,
-        _generation_count: u64,
-        _loader: Option<ShaderLoaderCb>,
-        _user_data: *mut c_void,
-    ) -> i32 {
-        -1
-    }
-    pub unsafe fn lsfg_3_1p_create_context_from_ahb(
-        _in0: *mut c_void,
-        _in1: *mut c_void,
-        _out_n: *const *mut c_void,
-        _out_count: usize,
-        _width: u32,
-        _height: u32,
-        _format: i32,
-    ) -> i32 {
-        -1
-    }
-    pub unsafe fn lsfg_3_1p_present_context(
-        _id: i32,
-        _in_sem: i32,
-        _out_sem: *const i32,
-        _out_sem_count: usize,
-    ) -> i32 {
-        -1
-    }
-    pub unsafe fn lsfg_3_1p_delete_context(_id: i32) -> i32 {
-        -1
-    }
-    pub unsafe fn lsfg_3_1p_finalize() {}
-    pub unsafe fn lsfg_3_1p_wait_idle() {}
+    pub unsafe fn lsfg_4_0_finalize() {}
+    pub unsafe fn lsfg_4_0_wait_idle() {}
 
     pub unsafe fn ANativeWindow_acquire(_window: *mut c_void) {}
     pub unsafe fn ANativeWindow_release(_window: *mut c_void) {}
@@ -1017,8 +952,7 @@ impl SharedInner {
 struct LoaderCtx {
     cache: String,
     cache_c: CString,
-    use_fp16: bool,
-    use_fp32_spirv: bool,
+    use_half: bool,
 }
 
 struct WorkerData {
@@ -1177,15 +1111,6 @@ fn total_multiplier(raw: i32) -> i32 {
     } else {
         2
     }
-}
-
-fn internal_flow_scale(user_flow: f32) -> (f32, f32) {
-    let user = if (0.25..=1.0).contains(&user_flow) {
-        user_flow
-    } else {
-        1.0
-    };
-    (user, 1.0 / user)
 }
 
 fn preset_in_range(raw: i32, max: i32) -> i32 {
@@ -1355,64 +1280,49 @@ unsafe extern "C" fn shader_loader_trampoline(
         name
     };
     let name_str = CStr::from_ptr(name_ptr).to_string_lossy().into_owned();
-
-    let (id, source): (u32, u32) = if ctx.use_fp16 {
-        (ext::lsfg_shader_name_to_resource_id_fp16(name_ptr), 1)
-    } else if ctx.use_fp32_spirv {
-        (
-            ext::lsfg_shader_name_to_resource_id_fp32_spirv(name_ptr),
-            2,
-        )
+    let explicit_half = name_str.starts_with("half/");
+    let base_name = name_str.strip_prefix("half/").unwrap_or(&name_str);
+    let use_half = explicit_half || ctx.use_half;
+    let half_c = if use_half && !explicit_half {
+        CString::new(format!("half/{base_name}")).ok()
     } else {
-        (ext::lsfg_shader_name_to_resource_id(name_ptr), 0)
+        None
     };
-    if id == 0 {
-        log_e!("Unknown shader name '{}' from framegen", name_str);
-        return std::ptr::null();
-    }
 
     let mut len = 0usize;
-    let mut ptr = ext::lsfg_shader_load_cached_spirv(ctx.cache_c.as_ptr(), id, source, &mut len);
+    let mut ptr = if let Some(c) = half_c.as_ref() {
+        ext::lsfg_shader_load_spirv_by_name(ctx.cache_c.as_ptr(), c.as_ptr(), &mut len)
+    } else if explicit_half {
+        ext::lsfg_shader_load_spirv_by_name(ctx.cache_c.as_ptr(), name_ptr, &mut len)
+    } else {
+        std::ptr::null_mut()
+    };
 
-    if (ptr.is_null() || len == 0) && source == 1 {
-        let fp32_id = ext::lsfg_shader_name_to_resource_id_fp32_spirv(name_ptr);
-        if fp32_id != 0 {
-            log_w!(
-                "FP16 shader '{}' (id {}) missing — falling back to FP32 SPIR-V (id {})",
-                name_str,
-                id,
-                fp32_id
-            );
-            ptr = ext::lsfg_shader_load_cached_spirv(
-                ctx.cache_c.as_ptr(),
-                fp32_id,
-                2,
-                &mut len,
-            );
+    if (ptr.is_null() || len == 0) && use_half {
+        log_w!(
+            "LSFG 4.0 half shader '{}' missing — falling back to full precision",
+            name_str
+        );
+        if !ptr.is_null() && len > 0 {
+            ext::lsfg_shader_free(ptr, len);
         }
-    }
-    if (ptr.is_null() || len == 0) && (source == 1 || source == 2) {
-        let dxbc_id = ext::lsfg_shader_name_to_resource_id(name_ptr);
-        if dxbc_id != 0 {
-            log_w!(
-                "SPIR-V shader '{}' (id {}) missing — falling back to DXBC (id {})",
-                name_str,
-                id,
-                dxbc_id
-            );
-            ptr = ext::lsfg_shader_load_cached_spirv(
-                ctx.cache_c.as_ptr(),
-                dxbc_id,
-                0,
-                &mut len,
-            );
-        }
+        ptr = std::ptr::null_mut();
+        len = 0;
     }
     if ptr.is_null() || len == 0 {
+        if let Ok(full_c) = CString::new(base_name) {
+            ptr = ext::lsfg_shader_load_spirv_by_name(
+                ctx.cache_c.as_ptr(),
+                full_c.as_ptr(),
+                &mut len,
+            );
+        }
+    }
+
+    if ptr.is_null() || len == 0 {
         log_e!(
-            "Shader '{}' (id {}) missing from cache ({})",
+            "LSFG 4.0 shader '{}' missing from cache ({})",
             name_str,
-            id,
             ctx.cache
         );
         if !ptr.is_null() && len > 0 {
@@ -1750,47 +1660,18 @@ fn init_framegen(wk: &mut WorkerData, cache_dir: *const c_char) -> bool {
     };
     let cache_c = CString::new(cache.as_str()).unwrap_or_else(|_| CString::new("").unwrap());
 
-    let fp16_available = unsafe { ext::lsfg_shader_fp16_available(cache_c.as_ptr()) };
-    let fp32_spirv_available =
-        unsafe { ext::lsfg_shader_fp32_spirv_available(cache_c.as_ptr()) };
-    let device_has_vmm =
-        unsafe { ext::lsfg_vk_device_supports_vulkan_memory_model() != 0 };
-
-    let mut use_fp16 = wk.framegen_fp16 && fp16_available;
-    if wk.framegen_fp16 && !use_fp16 {
+    let half_available = unsafe { ext::lsfg_shader_fp16_available(cache_c.as_ptr()) };
+    let use_half = wk.framegen_fp16 && half_available;
+    if wk.framegen_fp16 && !use_half {
         log_w!(
-            "FP16 framegen requested but SPIR-V FP16 cache is incomplete in {} — falling back",
+            "LSFG 4.0 half-precision shaders requested but half/ cache is incomplete in {} — falling back to full precision",
             cache
         );
     }
-
-    if !use_fp16
-        && !fp32_spirv_available
-        && fp16_available
-        && unsafe { ext::lsfg_vk_device_supports_float16() != 0 }
-        && !device_has_vmm
-    {
-        log_w!(
-            "Device lacks vulkanMemoryModel and FP32 SPIR-V cache is missing — auto-forcing FP16 framegen path so dxvk is bypassed."
-        );
-        use_fp16 = true;
-    }
-
-    let use_fp32_spirv = !use_fp16 && fp32_spirv_available;
-    if use_fp16 {
-        log_i!(
-            "Loading framegen shaders from FP16 SPIR-V cache (Lossless.dll resource IDs 304..351)"
-        );
-    } else if use_fp32_spirv {
-        log_i!(
-            "Loading framegen shaders from FP32 SPIR-V cache (Lossless.dll resource IDs 353..400) — bypasses dxvk DXBC translator (deviceVMM={})",
-            device_has_vmm as i32
-        );
+    if use_half {
+        log_i!("Loading LSFG 4.0 framegen shaders from half/ SPIR-V cache (lsfg-vk.dll)");
     } else {
-        log_i!(
-            "Loading framegen shaders from DXBC cache (Lossless.dll resource IDs 255..302) — translated via dxvk; requires vulkanMemoryModel (deviceVMM={})",
-            device_has_vmm as i32
-        );
+        log_i!("Loading LSFG 4.0 framegen shaders from full-precision SPIR-V cache (lsfg-vk.dll)");
     }
 
     if wk.loader_ctx != 0 {
@@ -1799,8 +1680,7 @@ fn init_framegen(wk: &mut WorkerData, cache_dir: *const c_char) -> bool {
     let ctx = Box::new(LoaderCtx {
         cache: cache.clone(),
         cache_c,
-        use_fp16,
-        use_fp32_spirv,
+        use_half,
     });
     let ctx_ptr = Box::into_raw(ctx);
     wk.loader_ctx = ctx_ptr as usize;
@@ -1813,28 +1693,15 @@ fn init_framegen(wk: &mut WorkerData, cache_dir: *const c_char) -> bool {
         }
     }
 
-    let rc = if wk.performance_mode {
-        unsafe {
-            ext::lsfg_3_1p_initialize(
-                wk.device_uuid,
-                if wk.hdr { 1 } else { 0 },
-                wk.flow_scale,
-                wk.multiplier as u64,
-                Some(shader_loader_trampoline),
-                ctx_ptr as *mut c_void,
-            )
-        }
-    } else {
-        unsafe {
-            ext::lsfg_3_1_initialize(
-                wk.device_uuid,
-                if wk.hdr { 1 } else { 0 },
-                wk.flow_scale,
-                wk.multiplier as u64,
-                Some(shader_loader_trampoline),
-                ctx_ptr as *mut c_void,
-            )
-        }
+    let rc = unsafe {
+        ext::lsfg_4_0_initialize(
+            wk.device_uuid,
+            if wk.hdr { 1 } else { 0 },
+            wk.flow_scale,
+            wk.multiplier as u64,
+            Some(shader_loader_trampoline),
+            ctx_ptr as *mut c_void,
+        )
     };
     if rc != 0 {
         let msg = last_error_string();
@@ -1844,7 +1711,7 @@ fn init_framegen(wk: &mut WorkerData, cache_dir: *const c_char) -> bool {
             msg
         };
         log_e!(
-            "LSFG_3_1::initialize threw: {} — likely missing extension or shader. Continuing in capture-only mode.",
+            "LSFG 4.0::initialize threw: {} — likely missing extension or shader. Continuing in capture-only mode.",
             what
         );
         free_loader_ctx(wk);
@@ -1876,30 +1743,8 @@ fn create_framegen_context(wk: &mut WorkerData) -> Option<i32> {
     } else {
         out_ahbs.as_ptr()
     };
-    let id = if wk.performance_mode {
-        unsafe {
-            ext::lsfg_3_1p_create_context_from_ahb(
-                in0,
-                in1,
-                out_ptr,
-                out_ahbs.len(),
-                w,
-                h,
-                fmt,
-            )
-        }
-    } else {
-        unsafe {
-            ext::lsfg_3_1_create_context_from_ahb(
-                in0,
-                in1,
-                out_ptr,
-                out_ahbs.len(),
-                w,
-                h,
-                fmt,
-            )
-        }
+    let id = unsafe {
+        ext::lsfg_4_0_create_context_from_ahb(in0, in1, out_ptr, out_ahbs.len(), w, h, fmt)
     };
     if id <= 0 {
         let msg = last_error_string();
@@ -2321,8 +2166,10 @@ unsafe fn blit_output_to_swapchain(sh: &mut SharedInner, src: LsfgAhbImage) -> b
     let src_acquire = vk::ImageMemoryBarrier {
         src_access_mask: vk::AccessFlags::empty(),
         dst_access_mask: vk::AccessFlags::TRANSFER_READ,
-        old_layout: vk::ImageLayout::UNDEFINED,
-        new_layout: vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        // All AHBs stay in GENERAL/FOREIGN across the framegen bridge and
+        // copy_ahb_image. Declaring UNDEFINED here discards their contents.
+        old_layout: vk::ImageLayout::GENERAL,
+        new_layout: vk::ImageLayout::GENERAL,
         src_queue_family_index: foreign,
         dst_queue_family_index: vk.compute_family_idx,
         image: src_image,
@@ -2379,7 +2226,7 @@ unsafe fn blit_output_to_swapchain(sh: &mut SharedInner, src: LsfgAhbImage) -> b
         vk.device.cmd_copy_image(
             cb,
             src_image,
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            vk::ImageLayout::GENERAL,
             dst_image,
             vk::ImageLayout::TRANSFER_DST_OPTIMAL,
             &[region],
@@ -2427,7 +2274,7 @@ unsafe fn blit_output_to_swapchain(sh: &mut SharedInner, src: LsfgAhbImage) -> b
         vk.device.cmd_blit_image(
             cb,
             src_image,
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            vk::ImageLayout::GENERAL,
             dst_image,
             vk::ImageLayout::TRANSFER_DST_OPTIMAL,
             &[region],
@@ -2438,7 +2285,7 @@ unsafe fn blit_output_to_swapchain(sh: &mut SharedInner, src: LsfgAhbImage) -> b
     let src_release = vk::ImageMemoryBarrier {
         src_access_mask: vk::AccessFlags::TRANSFER_READ,
         dst_access_mask: vk::AccessFlags::empty(),
-        old_layout: vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        old_layout: vk::ImageLayout::GENERAL,
         new_layout: vk::ImageLayout::GENERAL,
         src_queue_family_index: vk.compute_family_idx,
         dst_queue_family_index: foreign,
@@ -2851,7 +2698,15 @@ struct ProfileAccum {
     samples: u32,
 }
 
+/// Diagnostic CPU-side AHB luma sampling. Disabled by default: locking an AHB
+/// that is imported into Vulkan can disturb GPU/external cache coherency on
+/// Adreno and corrupt framegen inputs/outputs. Set to true only for diagnosis.
+const DIAG_LUMA: bool = false;
+
 unsafe fn sample_ahb_luma(ahb: *mut c_void, label: &str) {
+    if !DIAG_LUMA {
+        return;
+    }
     let mut d = AhbDesc::default();
     ext::AHardwareBuffer_describe(ahb, &mut d);
     let mut ptr: *mut c_void = std::ptr::null_mut();
@@ -3022,29 +2877,25 @@ unsafe fn worker_thread() {
             && !ATOMS.framegen_auto_disabled.load(Ordering::Relaxed);
         if run_framegen {
             let out_sems: Vec<i32> = Vec::new();
-            let present_rc = if wk.performance_mode {
-                ext::lsfg_3_1p_present_context(
-                    wk.framegen_ctx_id,
-                    -1,
-                    if out_sems.is_empty() {
-                        std::ptr::null()
-                    } else {
-                        out_sems.as_ptr()
-                    },
-                    out_sems.len(),
-                )
-            } else {
-                ext::lsfg_3_1_present_context(
-                    wk.framegen_ctx_id,
-                    -1,
-                    if out_sems.is_empty() {
-                        std::ptr::null()
-                    } else {
-                        out_sems.as_ptr()
-                    },
-                    out_sems.len(),
-                )
-            };
+            // in_slot[0]/in_slot[1] alternate as the newest capture. LSFG 4.0
+            // shader contract (verified against SPIR-V and upstream
+            // wrapper.cpp): layer `iteration % 2` holds the current frame and
+            // layer `(iteration + 1) % 2` holds the previous frame. Since
+            // new_slot flips in lockstep with presents_done (== context
+            // iteration parity), the required mapping is constant:
+            // layer 0 <- in_slot[0], layer 1 <- in_slot[1].
+            let swap_inputs = false;
+            let present_rc = ext::lsfg_4_0_present_context(
+                wk.framegen_ctx_id,
+                -1,
+                if out_sems.is_empty() {
+                    std::ptr::null()
+                } else {
+                    out_sems.as_ptr()
+                },
+                out_sems.len(),
+                if swap_inputs { 1 } else { 0 },
+            );
             if present_rc != 0 {
                 let msg = last_error_string();
                 let what = if msg.is_empty() {
@@ -3067,12 +2918,18 @@ unsafe fn worker_thread() {
             }
             let t_present_done = now_ns();
 
-            if wk.performance_mode {
-                ext::lsfg_3_1p_wait_idle();
-            } else {
-                ext::lsfg_3_1_wait_idle();
-            }
+            ext::lsfg_4_0_wait_idle();
             let t_wait_idle_done = now_ns();
+
+            if DIAG_LUMA && wk.frames_copied < 30 && !wk.outputs.is_empty() {
+                for (i, o) in wk.outputs.iter().enumerate() {
+                    let lbl = format!(
+                        "gen_out{}[{}] iter={} swap={} new_slot={}",
+                        i, wk.frames_copied, wk.presents_done, swap_inputs, new_slot
+                    );
+                    sample_ahb_luma(o.ahb, &lbl);
+                }
+            }
 
             let mut blit_work_ns_this_frame: i64 = 0;
             let capture_ts = pending_frame.capture_timestamp_ns;
@@ -3115,12 +2972,12 @@ unsafe fn worker_thread() {
                 timed_blit(&mut wk, img);
             } else if !wk.outputs.is_empty() && capture_interval_ns != 0 {
                 let now = now_ns();
-                let mut remaining_budget = capture_interval_ns - (now - frame_work_started_ns);
-                if remaining_budget < 0 {
-                    remaining_budget = 0;
-                }
+                // Spread all outputs (generated + real) evenly across the full
+                // capture interval. Using only the leftover budget after frame
+                // work bunches the two frames into ~7ms then idles ~25ms,
+                // which causes pair/skip flicker on a 60Hz display.
                 let slot_count = wk.outputs.len() as i64 + 1;
-                let step = remaining_budget / slot_count;
+                let step = capture_interval_ns / slot_count;
                 let mut deadline = now;
                 let mut last_posted_at = now;
                 for i in 0..wk.outputs.len() {
@@ -3231,19 +3088,11 @@ unsafe fn cleanup_state(sh: &mut SharedInner, wk: &mut WorkerData) {
     }
 
     if wk.framegen_ctx_id >= 0 {
-        if wk.performance_mode {
-            let _ = ext::lsfg_3_1p_delete_context(wk.framegen_ctx_id);
-        } else {
-            let _ = ext::lsfg_3_1_delete_context(wk.framegen_ctx_id);
-        }
+        let _ = ext::lsfg_4_0_delete_context(wk.framegen_ctx_id);
         wk.framegen_ctx_id = -1;
     }
     if wk.framegen_init_ok {
-        if wk.performance_mode {
-            ext::lsfg_3_1p_finalize();
-        } else {
-            ext::lsfg_3_1_finalize();
-        }
+        ext::lsfg_4_0_finalize();
         wk.framegen_init_ok = false;
     }
     free_loader_ctx(wk);
@@ -3413,8 +3262,9 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
         );
     }
 
-    let (user_flow, internal_flow) = internal_flow_scale(cfg.flow_scale);
-    wk.flow_scale = internal_flow;
+    // LSFG 4.0 (upstream lsfg-vk) uses flowScale directly in calculateMaxIters;
+    // unlike the 3.1 path it must NOT be inverted to 1/user_flow.
+    wk.flow_scale = cfg.flow_scale.clamp(0.25, 1.0);
     apply_pacing_params_impl(
         cfg.target_fps_cap,
         cfg.ema_alpha,
@@ -3601,14 +3451,13 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
     sh.worker = Some(std::thread::spawn(|| unsafe { worker_thread() }));
 
     log_w!(
-        "Render loop initialised: capture={}x{} render={}x{} totalMult={}x (gen={} extra) flowScale={:.2}(internal={:.2}) hdr={} perf={} npu={} cpu={} gpu={} ctxId={}",
+        "Render loop initialised: capture={}x{} render={}x{} totalMult={}x (gen={} extra) flowScale={:.2} hdr={} perf={} npu={} cpu={} gpu={} ctxId={}",
         cfg.width,
         cfg.height,
         render_w,
         render_h,
         total_mult,
         wk.multiplier,
-        user_flow,
         wk.flow_scale,
         wk.hdr as i32,
         wk.performance_mode as i32,
@@ -3952,12 +3801,6 @@ mod tests {
         assert_eq!(preset_in_range(-1, 4), 0);
         assert_eq!(preset_in_range(3, 4), 3);
         assert_eq!(preset_in_range(9, 4), 0);
-        let (user, internal) = internal_flow_scale(0.5);
-        assert_eq!(user, 0.5);
-        assert_eq!(internal, 2.0);
-        let (user, internal) = internal_flow_scale(0.1);
-        assert_eq!(user, 1.0);
-        assert_eq!(internal, 1.0);
     }
 
     #[test]

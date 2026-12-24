@@ -51,7 +51,6 @@ fn find_memory_type(core: &DeviceCore, type_bits: u32, required: vk::MemoryPrope
     None
 }
 
-#[cfg(target_os = "android")]
 fn find_memory_type_any(core: &DeviceCore, type_bits: u32) -> Option<u32> {
     let props = unsafe {
         core.ash_instance()
@@ -284,7 +283,6 @@ impl Image {
         })
     }
 
-    #[cfg(target_os = "android")]
     pub fn new_with_ahb(
         device: &Device,
         extent: vk::Extent2D,

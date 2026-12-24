@@ -1,5 +1,4 @@
-//! C ABI wrappers for the Android C++ callers (replaces the C++ framegen
-//! public API from public/lsfg_3_1.hpp / lsfg_3_1p.hpp).
+//! C ABI for the Android C++ / Rust callers (LSFG 4.0).
 //!
 //! Functions return 0 on success and nonzero on error; the error message is
 //! available via lsfg_get_last_error() (thread-local, valid until next error).
@@ -11,6 +10,7 @@ use ash::vk;
 
 use crate::core::set_pipeline_cache_path;
 use crate::error::CoreError;
+use crate::v4_0::context;
 
 pub type ShaderLoaderCb = unsafe extern "C" fn(
     name: *const c_char,
@@ -54,6 +54,16 @@ fn status(res: Result<(), CoreError>) -> i32 {
     }
 }
 
+fn context_id(res: Result<i32, CoreError>) -> i32 {
+    match res {
+        Ok(id) => id,
+        Err(e) => {
+            set_last_error(&format_error(&e));
+            0
+        }
+    }
+}
+
 fn make_loader(
     loader: Option<ShaderLoaderCb>,
     user_data: *mut c_void,
@@ -78,158 +88,6 @@ fn make_loader(
     }
 }
 
-#[derive(Clone, Copy)]
-enum Variant {
-    V31,
-    V31P,
-}
-
-fn initialize_impl(
-    variant: Variant,
-    device_uuid: u64,
-    is_hdr: bool,
-    flow_scale: f32,
-    generation_count: u64,
-    loader: Option<ShaderLoaderCb>,
-    user_data: *mut c_void,
-) -> i32 {
-    let res = match variant {
-        Variant::V31 => crate::v3_1::api::initialize(
-            device_uuid,
-            is_hdr,
-            flow_scale,
-            generation_count,
-            make_loader(loader, user_data),
-        ),
-        Variant::V31P => crate::v3_1p::api::initialize(
-            device_uuid,
-            is_hdr,
-            flow_scale,
-            generation_count,
-            make_loader(loader, user_data),
-        ),
-    };
-    status(res)
-}
-
-fn create_context_impl(
-    variant: Variant,
-    in0: i32,
-    in1: i32,
-    out_n: *const i32,
-    out_count: usize,
-    width: u32,
-    height: u32,
-    format: i32,
-) -> i32 {
-    let out = if out_count == 0 || out_n.is_null() {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(out_n, out_count) }.to_vec()
-    };
-    let extent = vk::Extent2D { width, height };
-    let fmt = vk::Format::from_raw(format);
-    let res = match variant {
-        Variant::V31 => crate::v3_1::api::create_context(in0, in1, &out, extent, fmt),
-        Variant::V31P => crate::v3_1p::api::create_context(in0, in1, &out, extent, fmt),
-    };
-    match res {
-        Ok(id) => id,
-        Err(e) => {
-            set_last_error(&format_error(&e));
-            0
-        }
-    }
-}
-
-#[cfg(target_os = "android")]
-fn create_context_from_ahb_impl(
-    variant: Variant,
-    in0: *mut c_void,
-    in1: *mut c_void,
-    out_n: *const *mut c_void,
-    out_count: usize,
-    width: u32,
-    height: u32,
-    format: i32,
-) -> i32 {
-    let out = if out_count == 0 || out_n.is_null() {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(out_n, out_count) }
-            .iter()
-            .map(|p| *p as *mut vk::AHardwareBuffer)
-            .collect()
-    };
-    let extent = vk::Extent2D { width, height };
-    let fmt = vk::Format::from_raw(format);
-    let res = match variant {
-        Variant::V31 => crate::v3_1::api::create_context_from_ahb(
-            in0 as *mut vk::AHardwareBuffer,
-            in1 as *mut vk::AHardwareBuffer,
-            &out,
-            extent,
-            fmt,
-        ),
-        Variant::V31P => crate::v3_1p::api::create_context_from_ahb(
-            in0 as *mut vk::AHardwareBuffer,
-            in1 as *mut vk::AHardwareBuffer,
-            &out,
-            extent,
-            fmt,
-        ),
-    };
-    match res {
-        Ok(id) => id,
-        Err(e) => {
-            set_last_error(&format_error(&e));
-            0
-        }
-    }
-}
-
-fn present_context_impl(
-    variant: Variant,
-    id: i32,
-    in_sem: i32,
-    out_sem: *const i32,
-    out_sem_count: usize,
-) -> i32 {
-    let outs = if out_sem_count == 0 || out_sem.is_null() {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(out_sem, out_sem_count) }.to_vec()
-    };
-    let res = match variant {
-        Variant::V31 => crate::v3_1::api::present_context(id, in_sem, &outs),
-        Variant::V31P => crate::v3_1p::api::present_context(id, in_sem, &outs),
-    };
-    status(res)
-}
-
-fn delete_context_impl(variant: Variant, id: i32) -> i32 {
-    let res = match variant {
-        Variant::V31 => crate::v3_1::api::delete_context(id),
-        Variant::V31P => crate::v3_1p::api::delete_context(id),
-    };
-    status(res)
-}
-
-fn finalize_impl(variant: Variant) {
-    match variant {
-        Variant::V31 => crate::v3_1::api::finalize(),
-        Variant::V31P => crate::v3_1p::api::finalize(),
-    }
-}
-
-#[cfg(target_os = "android")]
-fn wait_idle_impl(variant: Variant) {
-    match variant {
-        Variant::V31 => crate::v3_1::api::wait_idle(),
-        Variant::V31P => crate::v3_1p::api::wait_idle(),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Exported C symbols
 // ---------------------------------------------------------------------------
@@ -249,7 +107,7 @@ pub unsafe extern "C" fn lsfg_set_pipeline_cache_path(path: *const c_char) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1_initialize(
+pub unsafe extern "C" fn lsfg_4_0_initialize(
     device_uuid: u64,
     is_hdr: i32,
     flow_scale: f32,
@@ -257,19 +115,17 @@ pub unsafe extern "C" fn lsfg_3_1_initialize(
     loader: Option<ShaderLoaderCb>,
     user_data: *mut c_void,
 ) -> i32 {
-    initialize_impl(
-        Variant::V31,
+    status(context::initialize(
         device_uuid,
         is_hdr != 0,
         flow_scale,
         generation_count,
-        loader,
-        user_data,
-    )
+        make_loader(loader, user_data),
+    ))
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1_create_context(
+pub unsafe extern "C" fn lsfg_4_0_create_context(
     in0: i32,
     in1: i32,
     out_n: *const i32,
@@ -278,12 +134,22 @@ pub unsafe extern "C" fn lsfg_3_1_create_context(
     height: u32,
     format: i32,
 ) -> i32 {
-    create_context_impl(Variant::V31, in0, in1, out_n, out_count, width, height, format)
+    let out = if out_count == 0 || out_n.is_null() {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(out_n, out_count) }.to_vec()
+    };
+    context_id(context::create_context(
+        in0,
+        in1,
+        &out,
+        vk::Extent2D { width, height },
+        vk::Format::from_raw(format),
+    ))
 }
 
-#[cfg(target_os = "android")]
 #[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1_create_context_from_ahb(
+pub unsafe extern "C" fn lsfg_4_0_create_context_from_ahb(
     in0: *mut c_void,
     in1: *mut c_void,
     out_n: *const *mut c_void,
@@ -292,122 +158,50 @@ pub unsafe extern "C" fn lsfg_3_1_create_context_from_ahb(
     height: u32,
     format: i32,
 ) -> i32 {
-    create_context_from_ahb_impl(
-        Variant::V31,
-        in0,
-        in1,
-        out_n,
-        out_count,
-        width,
-        height,
-        format,
-    )
+    let out = if out_count == 0 || out_n.is_null() {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(out_n, out_count) }
+            .iter()
+            .map(|p| *p as *mut vk::AHardwareBuffer)
+            .collect()
+    };
+    context_id(context::create_context_from_ahb(
+        in0 as *mut vk::AHardwareBuffer,
+        in1 as *mut vk::AHardwareBuffer,
+        &out,
+        vk::Extent2D { width, height },
+        vk::Format::from_raw(format),
+    ))
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1_present_context(
+pub unsafe extern "C" fn lsfg_4_0_present_context(
     id: i32,
     in_sem: i32,
     out_sem: *const i32,
     out_sem_count: usize,
+    swap_inputs: i32,
 ) -> i32 {
-    present_context_impl(Variant::V31, id, in_sem, out_sem, out_sem_count)
+    let outs = if out_sem_count == 0 || out_sem.is_null() {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(out_sem, out_sem_count) }.to_vec()
+    };
+    status(context::present_context(id, in_sem, &outs, swap_inputs != 0))
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1_delete_context(id: i32) -> i32 {
-    delete_context_impl(Variant::V31, id)
+pub unsafe extern "C" fn lsfg_4_0_delete_context(id: i32) -> i32 {
+    status(context::delete_context(id))
 }
 
 #[no_mangle]
-pub extern "C" fn lsfg_3_1_finalize() {
-    finalize_impl(Variant::V31);
-}
-
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "C" fn lsfg_3_1_wait_idle() {
-    wait_idle_impl(Variant::V31);
+pub extern "C" fn lsfg_4_0_finalize() {
+    context::finalize();
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1p_initialize(
-    device_uuid: u64,
-    is_hdr: i32,
-    flow_scale: f32,
-    generation_count: u64,
-    loader: Option<ShaderLoaderCb>,
-    user_data: *mut c_void,
-) -> i32 {
-    initialize_impl(
-        Variant::V31P,
-        device_uuid,
-        is_hdr != 0,
-        flow_scale,
-        generation_count,
-        loader,
-        user_data,
-    )
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1p_create_context(
-    in0: i32,
-    in1: i32,
-    out_n: *const i32,
-    out_count: usize,
-    width: u32,
-    height: u32,
-    format: i32,
-) -> i32 {
-    create_context_impl(Variant::V31P, in0, in1, out_n, out_count, width, height, format)
-}
-
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1p_create_context_from_ahb(
-    in0: *mut c_void,
-    in1: *mut c_void,
-    out_n: *const *mut c_void,
-    out_count: usize,
-    width: u32,
-    height: u32,
-    format: i32,
-) -> i32 {
-    create_context_from_ahb_impl(
-        Variant::V31P,
-        in0,
-        in1,
-        out_n,
-        out_count,
-        width,
-        height,
-        format,
-    )
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1p_present_context(
-    id: i32,
-    in_sem: i32,
-    out_sem: *const i32,
-    out_sem_count: usize,
-) -> i32 {
-    present_context_impl(Variant::V31P, id, in_sem, out_sem, out_sem_count)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn lsfg_3_1p_delete_context(id: i32) -> i32 {
-    delete_context_impl(Variant::V31P, id)
-}
-
-#[no_mangle]
-pub extern "C" fn lsfg_3_1p_finalize() {
-    finalize_impl(Variant::V31P);
-}
-
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "C" fn lsfg_3_1p_wait_idle() {
-    wait_idle_impl(Variant::V31P);
+pub extern "C" fn lsfg_4_0_wait_idle() {
+    context::wait_idle();
 }
