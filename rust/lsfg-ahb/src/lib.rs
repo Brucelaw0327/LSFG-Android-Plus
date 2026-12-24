@@ -6,6 +6,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::{Arc, Mutex};
 
 use ash::vk::Handle;
 use ash::vk;
@@ -149,9 +150,21 @@ struct RawVk {
     device: ash::Device,
 }
 
-fn load_raw(instance_raw: u64, device_raw: u64) -> Option<RawVk> {
+/// Vulkan proc-address tables are immutable for a given VkDevice. Reloading
+/// them via `ash::Entry::load()` (dlopen) + `ash::Device::load` (vkGetDeviceProcAddr)
+/// four times per frame costs ~1ms of CPU on Android; cache by device handle.
+static RAW_VK_CACHE: Mutex<Option<(u64, u64, Arc<RawVk>)>> = Mutex::new(None);
+
+fn load_raw(instance_raw: u64, device_raw: u64) -> Option<Arc<RawVk>> {
     if instance_raw == 0 || device_raw == 0 {
         return None;
+    }
+    if let Ok(guard) = RAW_VK_CACHE.lock() {
+        if let Some((inst, dev, cached)) = &*guard {
+            if *inst == instance_raw && *dev == device_raw {
+                return Some(Arc::clone(cached));
+            }
+        }
     }
     let entry = unsafe { ash::Entry::load() }.ok()?;
     let instance = unsafe {
@@ -160,11 +173,15 @@ fn load_raw(instance_raw: u64, device_raw: u64) -> Option<RawVk> {
     let device = unsafe {
         ash::Device::load(instance.fp_v1_0(), vk::Device::from_raw(device_raw))
     };
-    Some(RawVk {
+    let raw = Arc::new(RawVk {
         _entry: entry,
         instance,
         device,
-    })
+    });
+    if let Ok(mut guard) = RAW_VK_CACHE.lock() {
+        *guard = Some((instance_raw, device_raw, Arc::clone(&raw)));
+    }
+    Some(raw)
 }
 
 unsafe fn wrap_ahb_in_vkimage(
@@ -553,6 +570,39 @@ pub unsafe fn copy_ahb_image(
     dst_w: u32,
     dst_h: u32,
 ) -> bool {
+    copy_ahb_image_with_signal(
+        instance_raw,
+        device_raw,
+        queue_raw,
+        compute_family_idx,
+        command_pool_raw,
+        src_image_raw,
+        src_w,
+        src_h,
+        dst_image_raw,
+        dst_w,
+        dst_h,
+        vk::Semaphore::null(),
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn copy_ahb_image_with_signal(
+    instance_raw: u64,
+    device_raw: u64,
+    queue_raw: u64,
+    compute_family_idx: u32,
+    command_pool_raw: u64,
+    src_image_raw: u64,
+    src_w: u32,
+    src_h: u32,
+    dst_image_raw: u64,
+    dst_w: u32,
+    dst_h: u32,
+    signal_sem: vk::Semaphore,
+    wait_idle: bool,
+) -> bool {
     if src_image_raw == 0 || dst_image_raw == 0 {
         return false;
     }
@@ -681,9 +731,17 @@ pub unsafe fn copy_ahb_image(
         let _ = device.end_command_buffer(cb);
     }
 
+    let signal_array: [vk::Semaphore; 1] = [signal_sem];
+    let signal_count = u32::from(signal_sem != vk::Semaphore::null());
     let si = vk::SubmitInfo {
         command_buffer_count: 1,
         p_command_buffers: &cb,
+        signal_semaphore_count: signal_count,
+        p_signal_semaphores: if signal_count == 0 {
+            ptr::null()
+        } else {
+            signal_array.as_ptr()
+        },
         ..Default::default()
     };
     let qsr = unsafe { device.queue_submit(queue, &[si], vk::Fence::null()) };
@@ -694,7 +752,9 @@ pub unsafe fn copy_ahb_image(
         return false;
     }
     unsafe {
-        let _ = device.queue_wait_idle(queue);
+        if wait_idle {
+            let _ = device.queue_wait_idle(queue);
+        }
         device.free_command_buffers(command_pool, &[cb]);
     }
     true
@@ -899,6 +959,82 @@ pub unsafe extern "C" fn lsfg_vk_copy_image(
         dst_w,
         dst_h,
     ) as i32
+}
+
+/// Async variant: signals an exportable OPAQUE_FD binary semaphore on submit
+/// instead of blocking the calling thread with queue_wait_idle. The caller
+/// passes the returned fd as `in_sem` to `lsfg_4_0_present_context`, which
+/// imports it into the framegen VkDevice (Vulkan takes ownership of the fd).
+#[no_mangle]
+pub unsafe extern "C" fn lsfg_vk_copy_image_async(
+    instance_raw: u64,
+    device_raw: u64,
+    queue_raw: u64,
+    compute_family_idx: u32,
+    command_pool_raw: u64,
+    src_image_raw: u64,
+    src_w: u32,
+    src_h: u32,
+    dst_image_raw: u64,
+    dst_w: u32,
+    dst_h: u32,
+    out_sem_fd: *mut i32,
+) -> i32 {
+    if !out_sem_fd.is_null() {
+        *out_sem_fd = -1;
+    }
+    let Some(vkctx) = load_raw(instance_raw, device_raw) else {
+        return 0;
+    };
+    let export_info = vk::ExportSemaphoreCreateInfo {
+        handle_types: vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD,
+        ..Default::default()
+    };
+    let sem_desc = vk::SemaphoreCreateInfo {
+        p_next: &export_info as *const _ as *const c_void,
+        ..Default::default()
+    };
+    let Ok(sem) = vkctx.device.create_semaphore(&sem_desc, None) else {
+        return 0;
+    };
+    let ok = copy_ahb_image_with_signal(
+        instance_raw,
+        device_raw,
+        queue_raw,
+        compute_family_idx,
+        command_pool_raw,
+        src_image_raw,
+        src_w,
+        src_h,
+        dst_image_raw,
+        dst_w,
+        dst_h,
+        sem,
+        false,
+    );
+    let fd = if ok {
+        let ext = ash::khr::external_semaphore_fd::Device::new(&vkctx.instance, &vkctx.device);
+        ext.get_semaphore_fd(
+            &vk::SemaphoreGetFdInfoKHR {
+                semaphore: sem,
+                handle_type: vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD,
+                ..Default::default()
+            },
+        )
+        .unwrap_or(-1)
+    } else {
+        -1
+    };
+    vkctx.device.destroy_semaphore(sem, None);
+    if fd < 0 {
+        return 0;
+    }
+    if out_sem_fd.is_null() {
+        libc::close(fd);
+        return 0;
+    }
+    *out_sem_fd = fd;
+    1
 }
 
 #[no_mangle]

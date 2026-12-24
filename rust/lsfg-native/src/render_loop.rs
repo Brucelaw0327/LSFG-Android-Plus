@@ -242,6 +242,21 @@ mod ext {
             dst_h: u32,
         ) -> i32;
         #[allow(clippy::too_many_arguments)]
+        pub fn lsfg_vk_copy_image_async(
+            instance: u64,
+            device: u64,
+            queue: u64,
+            family_idx: u32,
+            command_pool: u64,
+            src_image: u64,
+            src_w: u32,
+            src_h: u32,
+            dst_image: u64,
+            dst_w: u32,
+            dst_h: u32,
+            out_sem_fd: *mut i32,
+        ) -> i32;
+        #[allow(clippy::too_many_arguments)]
         pub fn lsfg_vk_blit_image(
             instance: u64,
             device: u64,
@@ -479,6 +494,26 @@ mod ext {
         _dst_w: u32,
         _dst_h: u32,
     ) -> i32 {
+        0
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn lsfg_vk_copy_image_async(
+        _instance: u64,
+        _device: u64,
+        _queue: u64,
+        _family_idx: u32,
+        _command_pool: u64,
+        _src_image: u64,
+        _src_w: u32,
+        _src_h: u32,
+        _dst_image: u64,
+        _dst_w: u32,
+        _dst_h: u32,
+        out_sem_fd: *mut i32,
+    ) -> i32 {
+        if !out_sem_fd.is_null() {
+            *out_sem_fd = -1;
+        }
         0
     }
     #[allow(clippy::too_many_arguments)]
@@ -1554,6 +1589,34 @@ fn copy_ahb_image(wk: &WorkerData, src: &LsfgAhbImage, dst: &LsfgAhbImage) -> bo
     }
 }
 
+/// Submits the AHB copy without waiting on the native queue, returning an
+/// exportable semaphore fd to be passed as `in_sem` of `lsfg_4_0_present_context`.
+/// Returns -1 on failure.
+fn copy_ahb_image_async(wk: &WorkerData, src: &LsfgAhbImage, dst: &LsfgAhbImage) -> i32 {
+    let mut sem_fd = -1;
+    let ok = unsafe {
+        ext::lsfg_vk_copy_image_async(
+            wk.vk_instance,
+            wk.vk_device,
+            wk.vk_queue,
+            wk.vk_family,
+            wk.vk_pool,
+            src.image,
+            src.extent_width,
+            src.extent_height,
+            dst.image,
+            dst.extent_width,
+            dst.extent_height,
+            &mut sem_fd,
+        ) != 0
+    };
+    if ok {
+        sem_fd
+    } else {
+        -1
+    }
+}
+
 fn blit_ahb_image_gpu(wk: &WorkerData, src: &LsfgAhbImage, dst: &LsfgAhbImage) -> bool {
     unsafe {
         ext::lsfg_vk_blit_image(
@@ -1650,20 +1713,31 @@ fn ensure_gpu_post_image(wk: &mut WorkerData, width: u32, height: u32) -> bool {
     true
 }
 
-fn process_real_frame_into_slot(wk: &mut WorkerData, src: &LsfgAhbImage, dst: &LsfgAhbImage) -> bool {
+/// Processes a capture into an in_slot AHB. `want_async_sem` requests the
+/// no-queue_wait_idle copy with an exported semaphore fd; returns `Some(fd)`
+/// on success (`fd == -1` for synchronous paths).
+fn process_real_frame_into_slot(
+    wk: &mut WorkerData,
+    src: &LsfgAhbImage,
+    dst: &LsfgAhbImage,
+    want_async_sem: bool,
+) -> Option<i32> {
     if !gpu_wants_pre_lsfg(wk) {
-        return copy_ahb_image(wk, src, dst);
+        if want_async_sem {
+            return Some(copy_ahb_image_async(wk, src, dst));
+        }
+        return copy_ahb_image(wk, src, dst).then_some(-1);
     }
     note_gpu_shader_pass_pending(wk);
     if gpu_post_process(wk, src, dst) {
-        return true;
+        return Some(-1);
     }
     log_w!("GPU pre-LSFG processing failed; falling back to Vulkan linear blit");
     if blit_ahb_image_gpu(wk, src, dst) {
-        return true;
+        return Some(-1);
     }
     log_w!("GPU pre-LSFG fallback failed; falling back to raw copy");
-    copy_ahb_image(wk, src, dst)
+    copy_ahb_image(wk, src, dst).then_some(-1)
 }
 
 fn init_in_slot_image_layout(wk: &WorkerData, image: u64) {
@@ -2854,11 +2928,24 @@ unsafe fn worker_thread() {
             sample_ahb_luma(src.ahb, &lbl);
         }
 
+        let run_framegen = wk.framegen_ctx_id >= 0
+            && !ATOMS.bypass.load(Ordering::Relaxed)
+            && !ATOMS.framegen_auto_disabled.load(Ordering::Relaxed);
+        // CPU reads of in_slot AHBs (anti-artifacts suppression / luma diag)
+        // require the native copy queue to be idle before reading; otherwise
+        // hand off completion via an exported semaphore fd instead of
+        // queue_wait_idle. Bypass/passthrough has no framegen submit to wait on
+        // the semaphore, so it uses the synchronous copy.
+        let want_async_sem = run_framegen
+            && !DIAG_LUMA
+            && !ATOMS.anti_artifacts.load(Ordering::Relaxed)
+            && wk.gpu_post == 0;
+        let mut copy_sem_fd = -1;
         if wk.frames_copied == 0 {
             let slot0 = wk.in_slot[0];
             let slot1 = wk.in_slot[1];
-            if !process_real_frame_into_slot(&mut wk, &src, &slot0)
-                || !process_real_frame_into_slot(&mut wk, &src, &slot1)
+            if process_real_frame_into_slot(&mut wk, &src, &slot0, false).is_none()
+                || process_real_frame_into_slot(&mut wk, &src, &slot1, false).is_none()
             {
                 log_w!("bootstrap frame input processing failed");
                 destroy_ahb_image(&mut wk, &mut src);
@@ -2867,12 +2954,14 @@ unsafe fn worker_thread() {
             }
         } else {
             let slot_new = wk.in_slot[new_slot];
-            if !process_real_frame_into_slot(&mut wk, &src, &slot_new) {
+            let Some(fd) = process_real_frame_into_slot(&mut wk, &src, &slot_new, want_async_sem)
+            else {
                 log_w!("frame input processing failed");
                 destroy_ahb_image(&mut wk, &mut src);
                 ext::AHardwareBuffer_release(ahb);
                 continue;
-            }
+            };
+            copy_sem_fd = fd;
         }
 
         if wk.frames_copied < 8 {
@@ -2909,9 +2998,6 @@ unsafe fn worker_thread() {
 
         let t_copy_done = now_ns();
 
-        let run_framegen = wk.framegen_ctx_id >= 0
-            && !ATOMS.bypass.load(Ordering::Relaxed)
-            && !ATOMS.framegen_auto_disabled.load(Ordering::Relaxed);
         if run_framegen {
             let out_sems: Vec<i32> = Vec::new();
             // in_slot[0]/in_slot[1] alternate as the newest capture. LSFG 4.0
@@ -2924,7 +3010,7 @@ unsafe fn worker_thread() {
             let swap_inputs = false;
             let present_rc = ext::lsfg_4_0_present_context(
                 wk.framegen_ctx_id,
-                -1,
+                copy_sem_fd,
                 if out_sems.is_empty() {
                     std::ptr::null()
                 } else {

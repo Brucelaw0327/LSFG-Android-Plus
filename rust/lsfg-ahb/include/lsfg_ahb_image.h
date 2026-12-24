@@ -32,6 +32,11 @@ int lsfg_vk_copy_image(uint64_t instance, uint64_t device, uint64_t queue,
                        uint32_t family_idx, uint64_t command_pool,
                        uint64_t src_image, uint32_t src_w, uint32_t src_h,
                        uint64_t dst_image, uint32_t dst_w, uint32_t dst_h);
+int lsfg_vk_copy_image_async(uint64_t instance, uint64_t device, uint64_t queue,
+                             uint32_t family_idx, uint64_t command_pool,
+                             uint64_t src_image, uint32_t src_w, uint32_t src_h,
+                             uint64_t dst_image, uint32_t dst_w, uint32_t dst_h,
+                             int32_t *out_sem_fd);
 int lsfg_vk_blit_image(uint64_t instance, uint64_t device, uint64_t queue,
                        uint32_t family_idx, uint64_t command_pool,
                        uint64_t src_image, uint32_t src_w, uint32_t src_h,
