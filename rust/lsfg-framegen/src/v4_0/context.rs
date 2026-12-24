@@ -288,6 +288,7 @@ impl Context {
             physical_device: vk.device.get_physical_device(),
             queue: vk.device.get_compute_queue(),
             queue_family_index: vk.device.get_compute_family_idx(),
+            pipeline_cache: vk.device.cache(),
         };
         let config = V4PipelineConfig {
             extent,
@@ -305,6 +306,7 @@ impl Context {
         };
         let pipeline = V4Pipeline::new(&pctx, &vk.library, get_pipeline_signature(), config)
             .map_err(CoreError::Runtime)?;
+        vk.device.persist_pipeline_cache();
         let ext_in = pipeline
             .external_inputs()
             .first()

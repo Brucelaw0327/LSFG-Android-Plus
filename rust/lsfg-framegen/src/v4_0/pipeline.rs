@@ -111,6 +111,8 @@ pub struct V4PipelineContext<'a> {
     pub physical_device: vk::PhysicalDevice,
     pub queue: vk::Queue,
     pub queue_family_index: u32,
+    /// Driver pipeline cache shared by all contexts and persisted by core::Device.
+    pub pipeline_cache: vk::PipelineCache,
 }
 
 /// SPIR-V shader table mirroring upstream `ShaderLibrary::shader(name, perf)`.
@@ -247,7 +249,6 @@ pub struct V4Pipeline {
     mapped_buffer: *mut UniformBuffer,
     samplers: [vk::Sampler; 3],
 
-    pipeline_cache: vk::PipelineCache,
     /// Signature shader name -> compute pipeline.
     pipelines: Vec<(String, vk::Pipeline)>,
     stages: Vec<StagePlan>,
@@ -288,7 +289,6 @@ impl V4Pipeline {
             uniform_memory: vk::DeviceMemory::null(),
             mapped_buffer: ptr::null_mut(),
             samplers: [vk::Sampler::null(); 3],
-            pipeline_cache: vk::PipelineCache::null(),
             pipelines: Vec::new(),
             stages: Vec::new(),
             command_pool: vk::CommandPool::null(),
@@ -836,12 +836,9 @@ impl V4Pipeline {
         }
         unsafe { device.update_descriptor_sets(&write_infos, &[]) };
 
-        // 6. Compute pipelines (pipeline.cpp:538-590).
-        self.pipeline_cache = unsafe {
-            device
-                .create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None)
-                .map_err(|e| format!("create_pipeline_cache failed: {e:?}"))?
-        };
+        // 6. Compute pipelines (pipeline.cpp:538-590). Use the driver cache
+        // owned by core::Device so compiled pipelines are persisted to disk
+        // instead of being recompiled synchronously on every session start.
         let mut shader_modules = ShaderModules {
             device,
             modules: Vec::with_capacity(signature.shaders.len()),
@@ -866,7 +863,7 @@ impl V4Pipeline {
             });
         }
         let created_pipelines = unsafe {
-            device.create_compute_pipelines(self.pipeline_cache, &create_infos, None)
+            device.create_compute_pipelines(ctx.pipeline_cache, &create_infos, None)
         };
         drop(shader_modules);
         let created_pipelines = match created_pipelines {
@@ -1220,9 +1217,6 @@ impl Drop for V4Pipeline {
                 if !pipeline.is_null() {
                     dev.destroy_pipeline(pipeline, None);
                 }
-            }
-            if !self.pipeline_cache.is_null() {
-                dev.destroy_pipeline_cache(self.pipeline_cache, None);
             }
             if !self.pipeline_layout.is_null() {
                 dev.destroy_pipeline_layout(self.pipeline_layout, None);

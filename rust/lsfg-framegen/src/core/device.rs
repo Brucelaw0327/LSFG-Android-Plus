@@ -435,4 +435,21 @@ impl Device {
     pub fn cache(&self) -> vk::PipelineCache {
         self.core.pipeline_cache.unwrap_or(vk::PipelineCache::null())
     }
+
+    /// Persist the driver pipeline cache to disk immediately, mirroring
+    /// upstream `vkhelper::persistPipelineCache()` right after pipeline
+    /// creation. That way a crash or forced process kill after the first
+    /// session start does not lose the compiled-pipeline cache.
+    pub fn persist_pipeline_cache(&self) {
+        if let (Some(cache), Some(path)) = (
+            self.core.pipeline_cache,
+            self.core.pipeline_cache_path.as_ref(),
+        ) {
+            if let Ok(data) = unsafe { self.core.device.get_pipeline_cache_data(cache) } {
+                if !data.is_empty() {
+                    let _ = fs::write(path, &data);
+                }
+            }
+        }
+    }
 }
