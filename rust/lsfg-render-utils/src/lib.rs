@@ -129,8 +129,12 @@ pub fn apply_pacing_params(
     }
 }
 
-/// Cheap FNV-1a hash of an 8x8 luma grid sampled from an AHB. Returns 0 on
-/// failure; a genuine hash of 0 is mapped to 1 to preserve the 0 sentinel.
+/// FNV-1a hash of a 32x18 RGB grid sampled from an AHB. Returns 0 on failure;
+/// a genuine hash of 0 is mapped to 1 to preserve the 0 sentinel.
+///
+/// An 8x8 luma grid was too coarse: small but distinct game-frame changes (HUD,
+/// characters, effects) often missed all 64 sample points, so "real fps" was
+/// undercounted by 2-4x relative to the game's actual render rate.
 pub fn capture_content_hash(ahb: *mut c_void) -> u32 {
     if ahb.is_null() {
         return 0;
@@ -144,16 +148,20 @@ pub fn capture_content_hash(ahb: *mut c_void) -> u32 {
     };
     let bytes = ptr as *const u8;
     let stride = desc.stride * 4u32;
-    const GRID: u32 = 8;
+    const GRID_X: u32 = 32;
+    const GRID_Y: u32 = 18;
+    let max_x = desc.width.saturating_sub(1);
+    let max_y = desc.height.saturating_sub(1);
     let mut hash: u32 = 0x811c_9dc5;
     unsafe {
-        for gy in 0..GRID {
-            let y = ((gy * desc.height) / GRID).min(if desc.height > 0 { desc.height - 1 } else { 0 });
-            for gx in 0..GRID {
-                let x = ((gx * desc.width) / GRID).min(if desc.width > 0 { desc.width - 1 } else { 0 });
+        for gy in 0..GRID_Y {
+            let y = ((gy * desc.height) / GRID_Y).min(max_y);
+            for gx in 0..GRID_X {
+                let x = ((gx * desc.width) / GRID_X).min(max_x);
                 let p = bytes.add((y * stride + x * 4u32) as usize);
-                let luma = (77u32 * *p as u32 + 150u32 * *p.add(1) as u32 + 29u32 * *p.add(2) as u32) >> 10;
-                hash = (hash ^ luma).wrapping_mul(0x0100_0193);
+                for c in 0..3 {
+                    hash = (hash ^ *p.add(c) as u32).wrapping_mul(0x0100_0193);
+                }
             }
         }
     }
