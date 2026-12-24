@@ -781,6 +781,7 @@ struct Atomics {
     generated_frames: AtomicU64,
     posted_frames: AtomicU64,
     unique_captures: AtomicU64,
+    raw_captures: AtomicU64,
     post_ring_timestamps: [AtomicU64; K_POST_RING_SIZE],
     post_ring_head: AtomicU64,
     push_log_count: AtomicU32,
@@ -818,6 +819,7 @@ impl Atomics {
             generated_frames: AtomicU64::new(0),
             posted_frames: AtomicU64::new(0),
             unique_captures: AtomicU64::new(0),
+            raw_captures: AtomicU64::new(0),
             post_ring_timestamps: [const { AtomicU64::new(0) }; K_POST_RING_SIZE],
             post_ring_head: AtomicU64::new(0),
             push_log_count: AtomicU32::new(0),
@@ -3180,6 +3182,7 @@ unsafe fn cleanup_state(sh: &mut SharedInner, wk: &mut WorkerData) {
     ATOMS.generated_frames.store(0, Ordering::Relaxed);
     ATOMS.posted_frames.store(0, Ordering::Relaxed);
     ATOMS.unique_captures.store(0, Ordering::Relaxed);
+    ATOMS.raw_captures.store(0, Ordering::Relaxed);
     {
         let mut ch = capture_hash();
         ch.last_hash = 0;
@@ -3323,6 +3326,7 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
     ATOMS.generated_frames.store(0, Ordering::Relaxed);
     ATOMS.posted_frames.store(0, Ordering::Relaxed);
     ATOMS.unique_captures.store(0, Ordering::Relaxed);
+    ATOMS.raw_captures.store(0, Ordering::Relaxed);
     {
         let mut ch = capture_hash();
         ch.last_hash = 0;
@@ -3601,6 +3605,7 @@ pub unsafe extern "C" fn lsfg_render_loop_push_frame(ahb: *mut c_void, timestamp
         }
     }
 
+    ATOMS.raw_captures.fetch_add(1, Ordering::Relaxed);
     let hash = ext::lsfg_render_capture_content_hash(ahb);
     if hash != 0 {
         let mut ch = capture_hash();
@@ -3676,6 +3681,11 @@ pub extern "C" fn lsfg_render_loop_get_posted_frame_count() -> u64 {
 #[no_mangle]
 pub extern "C" fn lsfg_render_loop_get_unique_capture_count() -> u64 {
     ATOMS.unique_captures.load(Ordering::Relaxed)
+}
+
+#[no_mangle]
+pub extern "C" fn lsfg_render_loop_get_raw_capture_count() -> u64 {
+    ATOMS.raw_captures.load(Ordering::Relaxed)
 }
 
 #[no_mangle]

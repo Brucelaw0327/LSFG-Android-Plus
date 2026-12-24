@@ -11,7 +11,8 @@ use crate::render_loop::{
     lsfg_render_loop_get_average_latency_ms, lsfg_render_loop_get_average_queue_ms,
     lsfg_render_loop_get_generated_frame_count, lsfg_render_loop_get_posted_frame_count,
     lsfg_render_loop_get_profile_window_ns, lsfg_render_loop_get_recent_post_intervals_ns,
-    lsfg_render_loop_get_unique_capture_count, lsfg_render_loop_init,
+    lsfg_render_loop_get_raw_capture_count, lsfg_render_loop_get_unique_capture_count,
+    lsfg_render_loop_init,
     lsfg_render_loop_is_output_stalled, lsfg_render_loop_push_frame,
     lsfg_render_loop_report_shizuku_timing, lsfg_render_loop_set_anti_artifacts,
     lsfg_render_loop_set_bypass, lsfg_render_loop_set_output_surface,
@@ -502,6 +503,14 @@ pub extern "system" fn Java_com_lsfg_android_session_NativeBridge_getUniqueCaptu
     _thiz: JObject,
 ) -> JLong {
     lsfg_render_loop_get_unique_capture_count() as JLong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_lsfg_android_session_NativeBridge_getRawCaptureCount(
+    _env: *mut JNIEnv,
+    _thiz: JObject,
+) -> JLong {
+    lsfg_render_loop_get_raw_capture_count() as JLong
 }
 
 #[no_mangle]
