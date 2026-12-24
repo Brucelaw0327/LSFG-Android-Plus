@@ -14,7 +14,6 @@ pub struct Vulkan {
     pub device: Device,
     pub generation_count: u64,
     pub flow_scale: f32,
-    pub is_hdr: bool,
     pub library: V4ShaderLibrary,
 }
 
@@ -23,7 +22,6 @@ impl Vulkan {
         device: Device,
         generation_count: u64,
         flow_scale: f32,
-        is_hdr: bool,
         loader: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static,
     ) -> Result<Self, VulkanError> {
         let library = load_shader_library(&device, &loader)?;
@@ -31,7 +29,6 @@ impl Vulkan {
             device,
             generation_count,
             flow_scale,
-            is_hdr,
             library,
         })
     }

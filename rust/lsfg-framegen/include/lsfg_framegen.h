@@ -19,7 +19,7 @@ const char *lsfg_get_last_error(void);
 
 void lsfg_set_pipeline_cache_path(const char *path);
 
-int32_t lsfg_4_0_initialize(uint64_t device_uuid, int32_t is_hdr,
+int32_t lsfg_4_0_initialize(uint64_t device_uuid,
                             float flow_scale, uint64_t generation_count,
                             lsfg_shader_loader_cb loader, void *user_data);
 int32_t lsfg_4_0_create_context(int32_t in0, int32_t in1, const int32_t *out_n,

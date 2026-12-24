@@ -60,17 +60,11 @@ Everything from upstream works as before; on top of it, this fork adds:
   threshold (default 62, configurable 30–240 on the home screen), so junk
   readings from menu screens / 90–120 Hz sources don't get interpolated.
   Shizuku/Root capture modes only.
-- **HDR content detection (in-app HDR mode removed)** — HDR10 / Dolby Vision /
-  HLG content on screen makes SurfaceFlinger drop our SDR overlay from
-  composition; frame generation cannot survive HDR content with the overlay
-  approach, so the session ends automatically with a toast (~3 s). The
-  upstream-style in-app "HDR mode" toggle was removed as it cannot help.
-  Shizuku/Root capture modes only (MediaProjection falls back to the watchdog
-  below).
 - **Output-stall watchdog** — if the overlay is dropped from composition and
-  `vkAcquire` times out indefinitely (HDR color-mode switch being the known
-  trigger), the app detects the dead output within ~5 s and ends the session
-  gracefully instead of freezing until the system low-memory killer reaps it.
+  `vkAcquire` times out indefinitely, the app detects the dead output within
+  ~5 s and ends the session gracefully instead of freezing until the system
+  low-memory killer reaps it. HDR paths are not supported: Android
+  MediaProjection is SDR-only, so frame generation always runs in SDR.
 - **Stability fixes** — a zombie overlay window that swallowed all touch input
   after a session ended (removal now retries with the touchable region kept
   cleared), a SIGSEGV race in the CPU fallback blit path, swapchain recreation

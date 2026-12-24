@@ -49,7 +49,6 @@ pub struct LsfgRenderLoopConfig {
     pub multiplier: i32,
     pub flow_scale: f32,
     pub performance: u8,
-    pub hdr: u8,
     pub anti_artifacts: u8,
     pub framegen_fp16: u8,
     pub npu_post_processing: u8,
@@ -368,7 +367,6 @@ mod ext {
         pub fn lsfg_get_last_error() -> *const c_char;
         pub fn lsfg_4_0_initialize(
             device_uuid: u64,
-            is_hdr: i32,
             flow_scale: f32,
             generation_count: u64,
             loader: Option<ShaderLoaderCb>,
@@ -686,7 +684,6 @@ mod ext {
     }
     pub unsafe fn lsfg_4_0_initialize(
         _device_uuid: u64,
-        _is_hdr: i32,
         _flow_scale: f32,
         _generation_count: u64,
         _loader: Option<ShaderLoaderCb>,
@@ -1000,7 +997,6 @@ struct WorkerData {
     performance_mode: bool,
     framegen_init_ok: bool,
     framegen_fp16: bool,
-    hdr: bool,
     flow_scale: f32,
     framegen_ctx_id: i32,
     multiplier: i32,
@@ -1054,7 +1050,6 @@ impl WorkerData {
             performance_mode: false,
             framegen_init_ok: false,
             framegen_fp16: false,
-            hdr: false,
             flow_scale: 1.0,
             framegen_ctx_id: -1,
             multiplier: 2,
@@ -1807,7 +1802,6 @@ fn init_framegen(wk: &mut WorkerData, cache_dir: *const c_char) -> bool {
     let rc = unsafe {
         ext::lsfg_4_0_initialize(
             wk.device_uuid,
-            if wk.hdr { 1 } else { 0 },
             wk.flow_scale,
             wk.multiplier as u64,
             Some(shader_loader_trampoline),
@@ -3306,7 +3300,6 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
     wk.multiplier = total_mult - 1;
     wk.performance_mode = cfg.performance != 0;
     wk.framegen_fp16 = cfg.framegen_fp16 != 0;
-    wk.hdr = cfg.hdr != 0;
     ATOMS
         .anti_artifacts
         .store(cfg.anti_artifacts != 0, Ordering::Relaxed);
@@ -3580,7 +3573,7 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
     sh.worker = Some(std::thread::spawn(|| unsafe { worker_thread() }));
 
     log_w!(
-        "Render loop initialised: capture={}x{} render={}x{} totalMult={}x (gen={} extra) flowScale={:.2} hdr={} perf={} npu={} cpu={} gpu={} ctxId={}",
+        "Render loop initialised: capture={}x{} render={}x{} totalMult={}x (gen={} extra) flowScale={:.2} perf={} npu={} cpu={} gpu={} ctxId={}",
         cfg.width,
         cfg.height,
         render_w,
@@ -3588,7 +3581,6 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
         total_mult,
         wk.multiplier,
         wk.flow_scale,
-        wk.hdr as i32,
         wk.performance_mode as i32,
         ATOMS.npu_post_processing.load(Ordering::Relaxed) as i32,
         ATOMS.cpu_post_processing.load(Ordering::Relaxed) as i32,

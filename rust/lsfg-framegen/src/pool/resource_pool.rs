@@ -9,16 +9,14 @@ use super::{buffer_cache_key, sampler_cache_key, ConstantBuffer};
 
 /// Resource cache per Vulkan device, mirroring Pool::ResourcePool.
 pub struct ResourcePool {
-    is_hdr: bool,
     flow_scale: f32,
     buffers: Mutex<HashMap<u64, Buffer>>,
     samplers: Mutex<HashMap<u64, Sampler>>,
 }
 
 impl ResourcePool {
-    pub fn new(is_hdr: bool, flow_scale: f32) -> Self {
+    pub fn new(flow_scale: f32) -> Self {
         Self {
-            is_hdr,
             flow_scale,
             buffers: Mutex::new(HashMap::new()),
             samplers: Mutex::new(HashMap::new()),
@@ -37,7 +35,6 @@ impl ResourcePool {
             return Ok(buffer.clone());
         }
         let data = ConstantBuffer::new(
-            self.is_hdr,
             self.flow_scale,
             timestamp,
             first_iter,

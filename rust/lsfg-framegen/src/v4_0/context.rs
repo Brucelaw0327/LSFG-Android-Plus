@@ -296,12 +296,8 @@ impl Context {
             perf: false,
             hbd,
             iters: calculate_max_iters(extent.width, extent.height, vk.flow_scale),
-            color_space: if vk.is_hdr { ColorSpace::Hdr10 } else { ColorSpace::Srgb },
-            transfer_function: if vk.is_hdr {
-                TransferFunction::Hdr10Pq
-            } else {
-                TransferFunction::Srgb
-            },
+            color_space: ColorSpace::Srgb,
+            transfer_function: TransferFunction::Srgb,
             exportable_external: false,
         };
         let pipeline = V4Pipeline::new(&pctx, &vk.library, get_pipeline_signature(), config)
@@ -597,7 +593,6 @@ impl Context {
 
 pub fn initialize(
     device_uuid: u64,
-    is_hdr: bool,
     flow_scale: f32,
     generation_count: u64,
     loader: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static,
@@ -609,7 +604,7 @@ pub fn initialize(
     }
     let instance = Instance::new()?;
     let device = crate::core::Device::new(&instance, device_uuid)?;
-    let vk = Vulkan::new(device, generation_count, flow_scale, is_hdr, loader)?;
+    let vk = Vulkan::new(device, generation_count, flow_scale, loader)?;
     st.instance = Some(instance);
     st.vk = Some(vk);
     st.contexts.clear();

@@ -27,7 +27,6 @@ typedef struct LsfgRenderLoopConfig {
     int32_t multiplier;
     float flow_scale;
     uint8_t performance;
-    uint8_t hdr;
     uint8_t anti_artifacts;
     uint8_t framegen_fp16;
     uint8_t npu_post_processing;

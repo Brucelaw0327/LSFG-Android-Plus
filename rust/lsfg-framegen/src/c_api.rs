@@ -109,7 +109,6 @@ pub unsafe extern "C" fn lsfg_set_pipeline_cache_path(path: *const c_char) {
 #[no_mangle]
 pub unsafe extern "C" fn lsfg_4_0_initialize(
     device_uuid: u64,
-    is_hdr: i32,
     flow_scale: f32,
     generation_count: u64,
     loader: Option<ShaderLoaderCb>,
@@ -117,7 +116,6 @@ pub unsafe extern "C" fn lsfg_4_0_initialize(
 ) -> i32 {
     status(context::initialize(
         device_uuid,
-        is_hdr != 0,
         flow_scale,
         generation_count,
         make_loader(loader, user_data),

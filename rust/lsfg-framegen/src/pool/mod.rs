@@ -24,7 +24,6 @@ pub struct ConstantBuffer {
 
 impl ConstantBuffer {
     pub fn new(
-        is_hdr: bool,
         flow_scale: f32,
         timestamp: f32,
         first_iter: bool,
@@ -34,8 +33,8 @@ impl ConstantBuffer {
             input_offset: [0, 0],
             first_iter: u32::from(first_iter),
             first_iter_s: u32::from(first_iter_s),
-            advanced_color_kind: if is_hdr { 2 } else { 0 },
-            hdr_support: u32::from(is_hdr),
+            advanced_color_kind: 0,
+            hdr_support: 0,
             resolution_inv_scale: flow_scale,
             timestamp,
             ui_threshold: 0.5,
