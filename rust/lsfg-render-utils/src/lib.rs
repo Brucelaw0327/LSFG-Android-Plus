@@ -161,66 +161,6 @@ pub fn capture_content_hash(ahb: *mut c_void) -> u32 {
     }
 }
 
-pub fn should_suppress_generated_frames(
-    prev_ahb: *mut c_void,
-    prev_w: u32,
-    prev_h: u32,
-    cur_ahb: *mut c_void,
-    cur_w: u32,
-    cur_h: u32,
-) -> bool {
-    if prev_ahb.is_null() || cur_ahb.is_null() {
-        return false;
-    }
-    if prev_w == 0 || prev_h == 0 {
-        return false;
-    }
-    if prev_w != cur_w || prev_h != cur_h {
-        return true;
-    }
-    let prev_desc = ahb_describe(prev_ahb);
-    let cur_desc = ahb_describe(cur_ahb);
-    if prev_desc.format != AHB_FORMAT_R8G8B8A8_UNORM || cur_desc.format != AHB_FORMAT_R8G8B8A8_UNORM {
-        return false;
-    }
-    let Some(prev_ptr) = ahb_lock(prev_ahb, AHB_USAGE_CPU_READ_RARELY) else {
-        return false;
-    };
-    let Some(cur_ptr) = ahb_lock(cur_ahb, AHB_USAGE_CPU_READ_RARELY) else {
-        ahb_unlock(prev_ahb);
-        return false;
-    };
-
-    const GRID_X: u32 = 32;
-    const GRID_Y: u32 = 18;
-    const LUMA_DELTA_THRESHOLD: u64 = 26;
-    let w = prev_desc.width.min(cur_desc.width);
-    let h = prev_desc.height.min(cur_desc.height);
-    let prev_stride = prev_desc.stride * 4;
-    let cur_stride = cur_desc.stride * 4;
-    let prev_bytes = prev_ptr as *const u8;
-    let cur_bytes = cur_ptr as *const u8;
-    let mut total_delta: u64 = 0;
-    let mut samples: u32 = 0;
-    unsafe {
-        for gy in 0..GRID_Y {
-            let y = ((gy * h) / GRID_Y).min(h - 1);
-            for gx in 0..GRID_X {
-                let x = ((gx * w) / GRID_X).min(w - 1);
-                let a = prev_bytes.add((y * prev_stride + x * 4) as usize);
-                let b = cur_bytes.add((y * cur_stride + x * 4) as usize);
-                let prev_luma = (77 * *a as i32 + 150 * *a.add(1) as i32 + 29 * *a.add(2) as i32) >> 8;
-                let cur_luma = (77 * *b as i32 + 150 * *b.add(1) as i32 + 29 * *b.add(2) as i32) >> 8;
-                total_delta += (cur_luma - prev_luma).unsigned_abs() as u64;
-                samples += 1;
-            }
-        }
-    }
-    ahb_unlock(cur_ahb);
-    ahb_unlock(prev_ahb);
-    samples > 0 && (total_delta / samples as u64) >= LUMA_DELTA_THRESHOLD
-}
-
 // C ABI ----------------------------------------------------------------------
 
 #[no_mangle]
@@ -236,18 +176,6 @@ pub extern "C" fn lsfg_render_apply_pacing(
 #[no_mangle]
 pub extern "C" fn lsfg_render_capture_content_hash(ahb: *mut c_void) -> u32 {
     capture_content_hash(ahb)
-}
-
-#[no_mangle]
-pub extern "C" fn lsfg_render_should_suppress(
-    prev_ahb: *mut c_void,
-    prev_w: u32,
-    prev_h: u32,
-    cur_ahb: *mut c_void,
-    cur_w: u32,
-    cur_h: u32,
-) -> i32 {
-    should_suppress_generated_frames(prev_ahb, prev_w, prev_h, cur_ahb, cur_w, cur_h) as i32
 }
 
 #[cfg(test)]

@@ -49,7 +49,6 @@ pub struct LsfgRenderLoopConfig {
     pub multiplier: i32,
     pub flow_scale: f32,
     pub performance: u8,
-    pub anti_artifacts: u8,
     pub framegen_fp16: u8,
     pub npu_post_processing: u8,
     pub npu_preset: i32,
@@ -275,14 +274,6 @@ mod ext {
             queue_depth: i32,
         ) -> LsfgAppliedPacing;
         pub fn lsfg_render_capture_content_hash(ahb: *mut c_void) -> u32;
-        pub fn lsfg_render_should_suppress(
-            prev_ahb: *mut c_void,
-            prev_w: u32,
-            prev_h: u32,
-            cur_ahb: *mut c_void,
-            cur_w: u32,
-            cur_h: u32,
-        ) -> i32;
         pub fn lsfg_render_sleep_until_vsync(
             now_ns: i64,
             deadline_ns: i64,
@@ -544,16 +535,6 @@ mod ext {
     pub unsafe fn lsfg_render_capture_content_hash(_ahb: *mut c_void) -> u32 {
         0
     }
-    pub unsafe fn lsfg_render_should_suppress(
-        _prev_ahb: *mut c_void,
-        _prev_w: u32,
-        _prev_h: u32,
-        _cur_ahb: *mut c_void,
-        _cur_w: u32,
-        _cur_h: u32,
-    ) -> i32 {
-        0
-    }
     pub unsafe fn lsfg_render_sleep_until_vsync(
         _now_ns: i64,
         deadline_ns: i64,
@@ -802,7 +783,6 @@ struct Atomics {
     bypass: AtomicBool,
     framegen_auto_disabled: AtomicBool,
     output_stalled: AtomicBool,
-    anti_artifacts: AtomicBool,
     npu_post_processing: AtomicBool,
     cpu_post_processing: AtomicBool,
     generated_frames: AtomicU64,
@@ -839,7 +819,6 @@ impl Atomics {
             bypass: AtomicBool::new(false),
             framegen_auto_disabled: AtomicBool::new(false),
             output_stalled: AtomicBool::new(false),
-            anti_artifacts: AtomicBool::new(false),
             npu_post_processing: AtomicBool::new(false),
             cpu_post_processing: AtomicBool::new(false),
             generated_frames: AtomicU64::new(0),
@@ -2895,7 +2874,6 @@ unsafe fn worker_thread() {
         }
 
         let new_slot = if wk.presents_done % 2 == 0 { 0usize } else { 1usize };
-        let prev_slot = 1 - new_slot;
 
         if wk.frames_copied < 30 {
             let lbl = format!("pre_copy_src[{}]", wk.frames_copied);
@@ -2905,15 +2883,12 @@ unsafe fn worker_thread() {
         let run_framegen = wk.framegen_ctx_id >= 0
             && !ATOMS.bypass.load(Ordering::Relaxed)
             && !ATOMS.framegen_auto_disabled.load(Ordering::Relaxed);
-        // CPU reads of in_slot AHBs (anti-artifacts suppression / luma diag)
-        // require the native copy queue to be idle before reading; otherwise
-        // hand off completion via an exported semaphore fd instead of
-        // queue_wait_idle. Bypass/passthrough has no framegen submit to wait on
-        // the semaphore, so it uses the synchronous copy.
-        let want_async_sem = run_framegen
-            && !DIAG_LUMA
-            && !ATOMS.anti_artifacts.load(Ordering::Relaxed)
-            && wk.gpu_post == 0;
+        // CPU reads of in_slot AHBs (luma diag) require the native copy queue
+        // to be idle before reading; otherwise hand off completion via an
+        // exported semaphore fd instead of queue_wait_idle. Bypass/passthrough
+        // has no framegen submit to wait on the semaphore, so it uses the
+        // synchronous copy.
+        let want_async_sem = run_framegen && !DIAG_LUMA && wk.gpu_post == 0;
         let mut copy_sem_fd = -1;
         if wk.frames_copied == 0 {
             let slot0 = wk.in_slot[0];
@@ -2952,20 +2927,6 @@ unsafe fn worker_thread() {
         }
 
         wk.frames_copied += 1;
-        let suppress_generated_frames = ATOMS.anti_artifacts.load(Ordering::Relaxed)
-            && wk.frames_copied > 1
-            && {
-                let prev = wk.in_slot[prev_slot];
-                let cur = wk.in_slot[new_slot];
-                ext::lsfg_render_should_suppress(
-                    prev.ahb,
-                    prev.extent_width,
-                    prev.extent_height,
-                    cur.ahb,
-                    cur.extent_width,
-                    cur.extent_height,
-                ) != 0
-            };
 
         destroy_ahb_image(&mut wk, &mut src);
         ext::AHardwareBuffer_release(ahb);
@@ -3062,10 +3023,7 @@ unsafe fn worker_thread() {
             prev_capture_timestamp_ns = capture_ts;
             have_prev_capture_timestamp = capture_ts > 0;
 
-            if suppress_generated_frames {
-                let img = wk.in_slot[new_slot];
-                timed_blit(&mut wk, img);
-            } else if !wk.outputs.is_empty() && capture_interval_ns != 0 {
+            if !wk.outputs.is_empty() && capture_interval_ns != 0 {
                 let slot_count = wk.outputs.len() as i64 + 1;
                 // Reserve time for the final blit so the whole cycle fits inside
                 // the capture interval.
@@ -3102,11 +3060,9 @@ unsafe fn worker_thread() {
                 timed_blit(&mut wk, real_img);
             }
 
-            if !suppress_generated_frames {
-                ATOMS
-                    .generated_frames
-                    .fetch_add(wk.outputs.len() as u64, Ordering::Relaxed);
-            }
+            ATOMS
+                .generated_frames
+                .fetch_add(wk.outputs.len() as u64, Ordering::Relaxed);
             wk.presents_done += 1;
 
             let t_frame_end = now_ns();
@@ -3278,9 +3234,6 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
     wk.multiplier = total_mult - 1;
     wk.performance_mode = cfg.performance != 0;
     wk.framegen_fp16 = cfg.framegen_fp16 != 0;
-    ATOMS
-        .anti_artifacts
-        .store(cfg.anti_artifacts != 0, Ordering::Relaxed);
 
     let requested_npu = cfg.npu_post_processing != 0;
     wk.npu_preset = preset_in_range(cfg.npu_preset, 4);
@@ -3811,11 +3764,6 @@ pub unsafe extern "C" fn lsfg_render_loop_get_recent_post_intervals_ns(
 #[no_mangle]
 pub extern "C" fn lsfg_render_loop_set_bypass(bypass: i32) {
     ATOMS.bypass.store(bypass != 0, Ordering::Relaxed);
-}
-
-#[no_mangle]
-pub extern "C" fn lsfg_render_loop_set_anti_artifacts(enabled: i32) {
-    ATOMS.anti_artifacts.store(enabled != 0, Ordering::Relaxed);
 }
 
 #[no_mangle]

@@ -18,8 +18,6 @@ LsfgAppliedPacing lsfg_render_apply_pacing(float ema_alpha,
                                            float vsync_slack_ms,
                                            int32_t queue_depth);
 uint32_t lsfg_render_capture_content_hash(void *ahb);
-int lsfg_render_should_suppress(void *prev_ahb, uint32_t prev_w, uint32_t prev_h,
-                                void *cur_ahb, uint32_t cur_w, uint32_t cur_h);
 uint64_t lsfg_render_get_ahb_id(void *ahb);
 const char *lsfg_render_gpu_method_name(int32_t method);
 const char *lsfg_render_gpu_stage_name(int32_t stage);

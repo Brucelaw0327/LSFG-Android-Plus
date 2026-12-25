@@ -14,7 +14,7 @@ use crate::render_loop::{
     lsfg_render_loop_get_raw_capture_count, lsfg_render_loop_get_unique_capture_count,
     lsfg_render_loop_init,
     lsfg_render_loop_is_output_stalled, lsfg_render_loop_push_frame,
-    lsfg_render_loop_report_shizuku_timing, lsfg_render_loop_set_anti_artifacts,
+    lsfg_render_loop_report_shizuku_timing,
     lsfg_render_loop_set_bypass, lsfg_render_loop_set_output_surface,
     lsfg_render_loop_set_pacing_params, lsfg_render_loop_set_shizuku_timing_enabled,
     lsfg_render_loop_set_vsync_period_ns, lsfg_render_loop_shutdown, LsfgRenderLoopConfig,
@@ -311,7 +311,6 @@ pub unsafe extern "system" fn Java_com_lsfg_android_session_NativeBridge_initCon
     multiplier: JInt,
     flow_scale: JFloat,
     performance: JBoolean,
-    anti_artifacts: JBoolean,
     framegen_fp16: JBoolean,
     npu_post_processing: JBoolean,
     npu_preset: JInt,
@@ -365,7 +364,6 @@ pub unsafe extern "system" fn Java_com_lsfg_android_session_NativeBridge_initCon
         multiplier,
         flow_scale,
         performance: (performance == JNI_TRUE) as u8,
-        anti_artifacts: (anti_artifacts == JNI_TRUE) as u8,
         framegen_fp16: (framegen_fp16 == JNI_TRUE) as u8,
         npu_post_processing: (npu_post_processing == JNI_TRUE) as u8,
         npu_preset,
@@ -588,15 +586,6 @@ pub extern "system" fn Java_com_lsfg_android_session_NativeBridge_setBypass(
     bypass: JBoolean,
 ) {
     lsfg_render_loop_set_bypass((bypass == JNI_TRUE) as i32);
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_lsfg_android_session_NativeBridge_setAntiArtifacts(
-    _env: *mut JNIEnv,
-    _thiz: JObject,
-    enabled: JBoolean,
-) {
-    lsfg_render_loop_set_anti_artifacts((enabled == JNI_TRUE) as i32);
 }
 
 #[no_mangle]

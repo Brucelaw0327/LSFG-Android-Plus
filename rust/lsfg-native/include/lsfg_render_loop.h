@@ -27,7 +27,6 @@ typedef struct LsfgRenderLoopConfig {
     int32_t multiplier;
     float flow_scale;
     uint8_t performance;
-    uint8_t anti_artifacts;
     uint8_t framegen_fp16;
     uint8_t npu_post_processing;
     int32_t npu_preset;
@@ -69,7 +68,6 @@ uint32_t lsfg_render_loop_get_recent_post_intervals_ns(int64_t *out_intervals_ns
 uint32_t lsfg_render_loop_get_profile_window_ns(int64_t *out, uint32_t cap);
 
 void lsfg_render_loop_set_bypass(int32_t bypass);
-void lsfg_render_loop_set_anti_artifacts(int32_t enabled);
 void lsfg_render_loop_set_vsync_period_ns(int64_t period_ns);
 void lsfg_render_loop_set_pacing_params(float ema_alpha,
                                         float outlier_ratio,
