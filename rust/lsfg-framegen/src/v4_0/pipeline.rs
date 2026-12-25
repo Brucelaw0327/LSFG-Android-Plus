@@ -368,13 +368,21 @@ impl V4Pipeline {
         total: u32,
     ) -> Result<vk::CommandBuffer, String> {
         let (persist, key) = plan::trans_cmdbuf_key(index, total);
-        if persist {
-            if let Some(&cmdbuf) = self.trans_cmdbufs.get(&key) {
+        let cmdbuf = if let Some(&cmdbuf) = self.trans_cmdbufs.get(&key) {
+            if persist {
                 return Ok(cmdbuf);
             }
-        }
-
-        let cmdbuf = unsafe { allocate_command_buffer(device, self.command_pool)? };
+            // Non-persistent buffers are re-recorded on every present; the
+            // caller waits on the previous frame's fence before calling here.
+            unsafe {
+                device
+                    .reset_command_buffer(cmdbuf, vk::CommandBufferResetFlags::empty())
+                    .map_err(|e| format!("reset_command_buffer (trans) failed: {e:?}"))?;
+            }
+            cmdbuf
+        } else {
+            unsafe { allocate_command_buffer(device, self.command_pool)? }
+        };
         let usage = if persist {
             vk::CommandBufferUsageFlags::SIMULTANEOUS_USE
         } else {
@@ -887,6 +895,7 @@ impl V4Pipeline {
             device
                 .create_command_pool(
                     &vk::CommandPoolCreateInfo {
+                        flags: vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER,
                         queue_family_index: ctx.queue_family_index,
                         ..Default::default()
                     },
