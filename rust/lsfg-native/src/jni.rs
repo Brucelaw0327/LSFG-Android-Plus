@@ -333,7 +333,6 @@ pub unsafe extern "system" fn Java_com_lsfg_android_session_NativeBridge_initCon
     gpu_strength: JFloat,
     ema_alpha: JFloat,
     outlier_ratio: JFloat,
-    vsync_slack_ms: JFloat,
     queue_depth: JInt,
 ) -> JInt {
     let mut cache = jstring_bytes(env, cache_dir);
@@ -386,7 +385,6 @@ pub unsafe extern "system" fn Java_com_lsfg_android_session_NativeBridge_initCon
         gpu_strength,
         ema_alpha,
         outlier_ratio,
-        vsync_slack_ms,
         queue_depth,
     };
     lsfg_render_loop_init(cache_ptr, &cfg)
@@ -603,15 +601,9 @@ pub extern "system" fn Java_com_lsfg_android_session_NativeBridge_setPacingParam
     _thiz: JObject,
     ema_alpha: JFloat,
     outlier_ratio: JFloat,
-    vsync_slack_ms: JFloat,
     queue_depth: JInt,
 ) {
-    lsfg_render_loop_set_pacing_params(
-        ema_alpha,
-        outlier_ratio,
-        vsync_slack_ms,
-        queue_depth,
-    );
+    lsfg_render_loop_set_pacing_params(ema_alpha, outlier_ratio, queue_depth);
 }
 
 #[no_mangle]

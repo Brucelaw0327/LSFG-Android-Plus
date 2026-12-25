@@ -9,13 +9,11 @@ extern "C" {
 typedef struct LsfgAppliedPacing {
     int64_t ema_alpha_micro;
     int64_t outlier_ratio_micro;
-    int64_t vsync_slack_ns;
     int32_t queue_depth;
 } LsfgAppliedPacing;
 
 LsfgAppliedPacing lsfg_render_apply_pacing(float ema_alpha,
                                            float outlier_ratio,
-                                           float vsync_slack_ms,
                                            int32_t queue_depth);
 uint32_t lsfg_render_capture_content_hash(void *ahb);
 uint64_t lsfg_render_get_ahb_id(void *ahb);

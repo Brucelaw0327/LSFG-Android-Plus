@@ -84,24 +84,19 @@ fn ahb_unlock(_ahb: *mut c_void) {}
 pub struct AppliedPacing {
     pub ema_alpha_micro: i64,
     pub outlier_ratio_micro: i64,
-    pub vsync_slack_ns: i64,
     pub queue_depth: i32,
 }
 
 pub fn apply_pacing_params(
     mut ema_alpha: f32,
     mut outlier_ratio: f32,
-    mut vsync_slack_ms: f32,
     mut queue_depth: i32,
 ) -> AppliedPacing {
     if ema_alpha < 0.05 || ema_alpha > 0.5 || !ema_alpha.is_finite() {
-        ema_alpha = 0.125;
+        ema_alpha = 0.2;
     }
     if outlier_ratio < 2.0 || outlier_ratio > 8.0 || !outlier_ratio.is_finite() {
-        outlier_ratio = 4.0;
-    }
-    if vsync_slack_ms < 1.0 || vsync_slack_ms > 5.0 || !vsync_slack_ms.is_finite() {
-        vsync_slack_ms = 2.0;
+        outlier_ratio = 3.0;
     }
     if queue_depth < 2 {
         queue_depth = 2;
@@ -112,7 +107,6 @@ pub fn apply_pacing_params(
     AppliedPacing {
         ema_alpha_micro: (ema_alpha as f64 * 1_000_000.0) as i64,
         outlier_ratio_micro: (outlier_ratio as f64 * 1_000_000.0) as i64,
-        vsync_slack_ns: (vsync_slack_ms as f64 * 1_000_000.0) as i64,
         queue_depth,
     }
 }
@@ -167,10 +161,9 @@ pub fn capture_content_hash(ahb: *mut c_void) -> u32 {
 pub extern "C" fn lsfg_render_apply_pacing(
     ema_alpha: f32,
     outlier_ratio: f32,
-    vsync_slack_ms: f32,
     queue_depth: i32,
 ) -> AppliedPacing {
-    apply_pacing_params(ema_alpha, outlier_ratio, vsync_slack_ms, queue_depth)
+    apply_pacing_params(ema_alpha, outlier_ratio, queue_depth)
 }
 
 #[no_mangle]
@@ -184,22 +177,19 @@ mod tests {
 
     #[test]
     fn pacing_clamps() {
-        let p = apply_pacing_params(0.01, 99.0, 0.0, 0);
-        assert_eq!(p.ema_alpha_micro, 125_000);
-        assert_eq!(p.outlier_ratio_micro, 4_000_000);
-        assert_eq!(p.vsync_slack_ns, 2_000_000);
+        let p = apply_pacing_params(0.01, 99.0, 0);
+        assert_eq!(p.ema_alpha_micro, 200_000);
+        assert_eq!(p.outlier_ratio_micro, 3_000_000);
         assert_eq!(p.queue_depth, 2);
 
-        let p = apply_pacing_params(0.25, 5.0, 3.0, 10);
+        let p = apply_pacing_params(0.25, 5.0, 10);
         assert_eq!(p.ema_alpha_micro, 250_000);
         assert_eq!(p.outlier_ratio_micro, 5_000_000);
-        assert_eq!(p.vsync_slack_ns, 3_000_000);
         assert_eq!(p.queue_depth, 6);
 
-        let p = apply_pacing_params(f32::NAN, f32::NAN, f32::NAN, 4);
-        assert_eq!(p.ema_alpha_micro, 125_000);
-        assert_eq!(p.outlier_ratio_micro, 4_000_000);
-        assert_eq!(p.vsync_slack_ns, 2_000_000);
+        let p = apply_pacing_params(f32::NAN, f32::NAN, 4);
+        assert_eq!(p.ema_alpha_micro, 200_000);
+        assert_eq!(p.outlier_ratio_micro, 3_000_000);
         assert_eq!(p.queue_depth, 4);
     }
 }

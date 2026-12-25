@@ -87,8 +87,8 @@ the app builds the framegen library transparently for `arm64-v8a`.
 - **Frame generation (LSFG 4.0)** running on-GPU via AHardwareBuffer
   sharing between the app's Vulkan session and framegen's internal device.
 - **Live in-game settings drawer**: multiplier (2×–8×), flow scale (0.25–1.0),
-  bypass, vsync alignment with slack
-  control, pacing presets, queue depth, EMA jitter smoothing.
+  bypass, vsync alignment, low-latency pacing,
+  queue depth, EMA jitter smoothing.
   Most parameters re-init the native context on the fly; bypass / pacing /
   Shizuku timing have hot-apply paths that don't drop the session.
 - **Automatic per-app overlay** — pick target apps and the overlay arms when

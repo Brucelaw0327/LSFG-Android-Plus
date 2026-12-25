@@ -49,7 +49,6 @@ typedef struct LsfgRenderLoopConfig {
     float gpu_strength;
     float ema_alpha;
     float outlier_ratio;
-    float vsync_slack_ms;
     int32_t queue_depth;
 } LsfgRenderLoopConfig;
 
@@ -71,7 +70,6 @@ void lsfg_render_loop_set_bypass(int32_t bypass);
 void lsfg_render_loop_set_vsync_period_ns(int64_t period_ns);
 void lsfg_render_loop_set_pacing_params(float ema_alpha,
                                         float outlier_ratio,
-                                        float vsync_slack_ms,
                                         int32_t queue_depth);
 void lsfg_render_loop_set_shizuku_timing_enabled(int32_t enabled);
 void lsfg_render_loop_report_shizuku_timing(int64_t timestamp_ns,

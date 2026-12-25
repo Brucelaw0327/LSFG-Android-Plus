@@ -71,7 +71,6 @@ pub struct LsfgRenderLoopConfig {
     pub gpu_strength: f32,
     pub ema_alpha: f32,
     pub outlier_ratio: f32,
-    pub vsync_slack_ms: f32,
     pub queue_depth: i32,
 }
 
@@ -144,7 +143,6 @@ impl Default for ANativeWindowBuffer {
 struct LsfgAppliedPacing {
     ema_alpha_micro: i64,
     outlier_ratio_micro: i64,
-    vsync_slack_ns: i64,
     queue_depth: i32,
 }
 
@@ -270,7 +268,6 @@ mod ext {
         pub fn lsfg_render_apply_pacing(
             ema_alpha: f32,
             outlier_ratio: f32,
-            vsync_slack_ms: f32,
             queue_depth: i32,
         ) -> LsfgAppliedPacing;
         pub fn lsfg_render_capture_content_hash(ahb: *mut c_void) -> u32;
@@ -522,13 +519,11 @@ mod ext {
     pub unsafe fn lsfg_render_apply_pacing(
         ema_alpha: f32,
         outlier_ratio: f32,
-        vsync_slack_ms: f32,
         queue_depth: i32,
     ) -> LsfgAppliedPacing {
         LsfgAppliedPacing {
             ema_alpha_micro: (ema_alpha as f64 * 1_000_000.0) as i64,
             outlier_ratio_micro: (outlier_ratio as f64 * 1_000_000.0) as i64,
-            vsync_slack_ns: (vsync_slack_ms as f64 * 1_000_000.0) as i64,
             queue_depth,
         }
     }
@@ -809,7 +804,6 @@ struct Atomics {
     vsync_period_ns: AtomicI64,
     ema_alpha_micro: AtomicI64,
     outlier_ratio_micro: AtomicI64,
-    vsync_slack_ns: AtomicI64,
     queue_depth: AtomicI32,
 }
 
@@ -843,10 +837,9 @@ impl Atomics {
             shizuku_frame_time_ns: AtomicI64::new(0),
             shizuku_pacing_jitter_ns: AtomicI64::new(0),
             vsync_period_ns: AtomicI64::new(0),
-            ema_alpha_micro: AtomicI64::new(125000),
-            outlier_ratio_micro: AtomicI64::new(4_000_000),
-            vsync_slack_ns: AtomicI64::new(2_000_000),
-            queue_depth: AtomicI32::new(4),
+            ema_alpha_micro: AtomicI64::new(200_000),
+            outlier_ratio_micro: AtomicI64::new(3_000_000),
+            queue_depth: AtomicI32::new(2),
         }
     }
 }
@@ -1402,29 +1395,14 @@ fn record_overlay_post() {
     ATOMS.post_ring_timestamps[slot].store(now, Ordering::Relaxed);
 }
 
-fn apply_pacing_params_impl(
-    ema_alpha: f32,
-    outlier_ratio: f32,
-    vsync_slack_ms: f32,
-    queue_depth: i32,
-) {
-    let p = unsafe {
-        ext::lsfg_render_apply_pacing(
-            ema_alpha,
-            outlier_ratio,
-            vsync_slack_ms,
-            queue_depth,
-        )
-    };
+fn apply_pacing_params_impl(ema_alpha: f32, outlier_ratio: f32, queue_depth: i32) {
+    let p = unsafe { ext::lsfg_render_apply_pacing(ema_alpha, outlier_ratio, queue_depth) };
     ATOMS
         .ema_alpha_micro
         .store(p.ema_alpha_micro, Ordering::Relaxed);
     ATOMS
         .outlier_ratio_micro
         .store(p.outlier_ratio_micro, Ordering::Relaxed);
-    ATOMS
-        .vsync_slack_ns
-        .store(p.vsync_slack_ns, Ordering::Relaxed);
     ATOMS.queue_depth.store(p.queue_depth, Ordering::Relaxed);
 }
 
@@ -1453,7 +1431,7 @@ fn sleep_until_vsync_aligned(
             last_posted_ns,
             slot_budget_ns,
             ATOMS.vsync_period_ns.load(Ordering::Relaxed),
-            ATOMS.vsync_slack_ns.load(Ordering::Relaxed),
+            1_500_000,
         )
     }
 }
@@ -3317,17 +3295,11 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
     // LSFG 4.0 (upstream lsfg-vk) uses flowScale directly in calculateMaxIters;
     // unlike the 3.1 path it must NOT be inverted to 1/user_flow.
     wk.flow_scale = cfg.flow_scale.clamp(0.25, 1.0);
-    apply_pacing_params_impl(
-        cfg.ema_alpha,
-        cfg.outlier_ratio,
-        cfg.vsync_slack_ms,
-        cfg.queue_depth,
-    );
+    apply_pacing_params_impl(cfg.ema_alpha, cfg.outlier_ratio, cfg.queue_depth);
     log_i!(
-        "Pacing: alpha={:.3} outlier={:.2} slack={:.1}ms queue={}",
+        "Pacing: alpha={:.3} outlier={:.2} queue={}",
         ATOMS.ema_alpha_micro.load(Ordering::Relaxed) as f64 / 1_000_000.0,
         ATOMS.outlier_ratio_micro.load(Ordering::Relaxed) as f64 / 1_000_000.0,
-        ATOMS.vsync_slack_ns.load(Ordering::Relaxed) as f64 / 1_000_000.0,
         ATOMS.queue_depth.load(Ordering::Relaxed)
     );
 
@@ -3776,15 +3748,9 @@ pub extern "C" fn lsfg_render_loop_set_vsync_period_ns(period_ns: i64) {
 pub extern "C" fn lsfg_render_loop_set_pacing_params(
     ema_alpha: f32,
     outlier_ratio: f32,
-    vsync_slack_ms: f32,
     queue_depth: i32,
 ) {
-    apply_pacing_params_impl(
-        ema_alpha,
-        outlier_ratio,
-        vsync_slack_ms,
-        queue_depth,
-    );
+    apply_pacing_params_impl(ema_alpha, outlier_ratio, queue_depth);
 }
 
 #[no_mangle]
