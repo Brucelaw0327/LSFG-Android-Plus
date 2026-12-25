@@ -7,15 +7,13 @@ extern "C" {
 #endif
 
 typedef struct LsfgAppliedPacing {
-    int32_t target_fps_cap;
     int64_t ema_alpha_micro;
     int64_t outlier_ratio_micro;
     int64_t vsync_slack_ns;
     int32_t queue_depth;
 } LsfgAppliedPacing;
 
-LsfgAppliedPacing lsfg_render_apply_pacing(int32_t target_fps_cap,
-                                           float ema_alpha,
+LsfgAppliedPacing lsfg_render_apply_pacing(float ema_alpha,
                                            float outlier_ratio,
                                            float vsync_slack_ms,
                                            int32_t queue_depth);

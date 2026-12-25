@@ -70,7 +70,6 @@ pub struct LsfgRenderLoopConfig {
     pub gpu_upscale_factor: f32,
     pub gpu_sharpness: f32,
     pub gpu_strength: f32,
-    pub target_fps_cap: i32,
     pub ema_alpha: f32,
     pub outlier_ratio: f32,
     pub vsync_slack_ms: f32,
@@ -144,7 +143,6 @@ impl Default for ANativeWindowBuffer {
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct LsfgAppliedPacing {
-    target_fps_cap: i32,
     ema_alpha_micro: i64,
     outlier_ratio_micro: i64,
     vsync_slack_ns: i64,
@@ -271,7 +269,6 @@ mod ext {
         ) -> i32;
 
         pub fn lsfg_render_apply_pacing(
-            target_fps_cap: i32,
             ema_alpha: f32,
             outlier_ratio: f32,
             vsync_slack_ms: f32,
@@ -532,14 +529,12 @@ mod ext {
     }
 
     pub unsafe fn lsfg_render_apply_pacing(
-        target_fps_cap: i32,
         ema_alpha: f32,
         outlier_ratio: f32,
         vsync_slack_ms: f32,
         queue_depth: i32,
     ) -> LsfgAppliedPacing {
         LsfgAppliedPacing {
-            target_fps_cap,
             ema_alpha_micro: (ema_alpha as f64 * 1_000_000.0) as i64,
             outlier_ratio_micro: (outlier_ratio as f64 * 1_000_000.0) as i64,
             vsync_slack_ns: (vsync_slack_ms as f64 * 1_000_000.0) as i64,
@@ -832,7 +827,6 @@ struct Atomics {
     shizuku_frame_time_ns: AtomicI64,
     shizuku_pacing_jitter_ns: AtomicI64,
     vsync_period_ns: AtomicI64,
-    target_fps_cap_hz: AtomicI32,
     ema_alpha_micro: AtomicI64,
     outlier_ratio_micro: AtomicI64,
     vsync_slack_ns: AtomicI64,
@@ -870,7 +864,6 @@ impl Atomics {
             shizuku_frame_time_ns: AtomicI64::new(0),
             shizuku_pacing_jitter_ns: AtomicI64::new(0),
             vsync_period_ns: AtomicI64::new(0),
-            target_fps_cap_hz: AtomicI32::new(0),
             ema_alpha_micro: AtomicI64::new(125000),
             outlier_ratio_micro: AtomicI64::new(4_000_000),
             vsync_slack_ns: AtomicI64::new(2_000_000),
@@ -1185,8 +1178,6 @@ fn compute_capture_interval_ns(
     shizuku_frame_time_ns: i64,
     outlier_ratio_micro: i64,
     ema_alpha_micro: i64,
-    cap_hz: i32,
-    frames_per_pair: i32,
 ) -> i64 {
     if have_shizuku_cadence || have_capture_delta {
         const MIN_NS: f64 = 8.0 * 1_000_000.0;
@@ -1254,12 +1245,6 @@ fn compute_capture_interval_ns(
             raw_ns = dyn_max_ns;
         }
 
-        if cap_hz > 0 {
-            let cap_floor_ns = frames_per_pair as f64 * 1_000_000_000.0 / cap_hz as f64;
-            if raw_ns < cap_floor_ns {
-                raw_ns = cap_floor_ns;
-            }
-        }
         raw_ns as i64
     } else if capture_ts_ns <= 0 {
         16_000_000
@@ -1439,7 +1424,6 @@ fn record_overlay_post() {
 }
 
 fn apply_pacing_params_impl(
-    target_fps_cap: i32,
     ema_alpha: f32,
     outlier_ratio: f32,
     vsync_slack_ms: f32,
@@ -1447,16 +1431,12 @@ fn apply_pacing_params_impl(
 ) {
     let p = unsafe {
         ext::lsfg_render_apply_pacing(
-            target_fps_cap,
             ema_alpha,
             outlier_ratio,
             vsync_slack_ms,
             queue_depth,
         )
     };
-    ATOMS
-        .target_fps_cap_hz
-        .store(p.target_fps_cap, Ordering::Relaxed);
     ATOMS
         .ema_alpha_micro
         .store(p.ema_alpha_micro, Ordering::Relaxed);
@@ -3078,8 +3058,6 @@ unsafe fn worker_thread() {
                 shizuku_frame_time,
                 ATOMS.outlier_ratio_micro.load(Ordering::Relaxed),
                 ATOMS.ema_alpha_micro.load(Ordering::Relaxed),
-                ATOMS.target_fps_cap_hz.load(Ordering::Relaxed),
-                wk.multiplier + 1,
             );
             prev_capture_timestamp_ns = capture_ts;
             have_prev_capture_timestamp = capture_ts > 0;
@@ -3387,15 +3365,13 @@ pub unsafe extern "C" fn lsfg_render_loop_init(
     // unlike the 3.1 path it must NOT be inverted to 1/user_flow.
     wk.flow_scale = cfg.flow_scale.clamp(0.25, 1.0);
     apply_pacing_params_impl(
-        cfg.target_fps_cap,
         cfg.ema_alpha,
         cfg.outlier_ratio,
         cfg.vsync_slack_ms,
         cfg.queue_depth,
     );
     log_i!(
-        "Pacing: cap={}Hz alpha={:.3} outlier={:.2} slack={:.1}ms queue={}",
-        ATOMS.target_fps_cap_hz.load(Ordering::Relaxed),
+        "Pacing: alpha={:.3} outlier={:.2} slack={:.1}ms queue={}",
         ATOMS.ema_alpha_micro.load(Ordering::Relaxed) as f64 / 1_000_000.0,
         ATOMS.outlier_ratio_micro.load(Ordering::Relaxed) as f64 / 1_000_000.0,
         ATOMS.vsync_slack_ns.load(Ordering::Relaxed) as f64 / 1_000_000.0,
@@ -3850,14 +3826,12 @@ pub extern "C" fn lsfg_render_loop_set_vsync_period_ns(period_ns: i64) {
 
 #[no_mangle]
 pub extern "C" fn lsfg_render_loop_set_pacing_params(
-    target_fps_cap: i32,
     ema_alpha: f32,
     outlier_ratio: f32,
     vsync_slack_ms: f32,
     queue_depth: i32,
 ) {
     apply_pacing_params_impl(
-        target_fps_cap,
         ema_alpha,
         outlier_ratio,
         vsync_slack_ms,
@@ -3931,37 +3905,31 @@ mod tests {
     }
 
     #[test]
-    fn capture_interval_ema_and_cap() {
+    fn capture_interval_ema() {
         let mut c = CaptureCadence::new();
         // First sample initializes EMA at 16ms.
         assert_eq!(
-            compute_capture_interval_ns(&mut c, false, true, 16_000_000, 0, 0, 4_000_000, 125_000, 0, 3),
+            compute_capture_interval_ns(&mut c, false, true, 16_000_000, 0, 0, 4_000_000, 125_000),
             16_000_000
         );
         // Second normal sample: EMA moves toward 20ms -> raw clamped to 2x EMA? no, 20ms < 32ms.
         let v = compute_capture_interval_ns(
-            &mut c, false, true, 36_000_000, 16_000_000, 0, 4_000_000, 125_000, 0, 3,
+            &mut c, false, true, 36_000_000, 16_000_000, 0, 4_000_000, 125_000,
         );
         assert_eq!(v, 20_000_000);
         // Spike (500ms) is an outlier, EMA unchanged -> clamped to 2*16.5ms.
         let v = compute_capture_interval_ns(
-            &mut c, false, true, 536_000_000, 36_000_000, 0, 4_000_000, 125_000, 0, 3,
+            &mut c, false, true, 536_000_000, 36_000_000, 0, 4_000_000, 125_000,
         );
         assert!(v <= 34_000_000 && v >= 32_000_000);
-        // FPS cap: 60fps total with 3 frames per pair -> floor 50ms.
-        let mut c2 = CaptureCadence::new();
-        let v = compute_capture_interval_ns(
-            &mut c2, false, true, 10_000_000, 0, 0, 4_000_000, 125_000, 60, 3,
-        );
-        assert_eq!(v, 50_000_000);
         // Fallback when no timestamps: 16ms.
         let mut c3 = CaptureCadence::new();
         assert_eq!(
-            compute_capture_interval_ns(&mut c3, false, false, 0, 0, 0, 4_000_000, 125_000, 0, 3),
+            compute_capture_interval_ns(&mut c3, false, false, 0, 0, 0, 4_000_000, 125_000),
             16_000_000
         );
         assert_eq!(
-            compute_capture_interval_ns(&mut c3, false, false, 100, 0, 0, 4_000_000, 125_000, 0, 3),
+            compute_capture_interval_ns(&mut c3, false, false, 100, 0, 0, 4_000_000, 125_000),
             0
         );
     }
@@ -3971,7 +3939,7 @@ mod tests {
         let mut c = CaptureCadence::new();
         // Establish 30fps source cadence (33.3ms).
         assert_eq!(
-            compute_capture_interval_ns(&mut c, false, true, 33_333_333, 0, 0, 3_000_000, 200_000, 0, 2),
+            compute_capture_interval_ns(&mut c, false, true, 33_333_333, 0, 0, 3_000_000, 200_000),
             33_333_333
         );
         // A dropped capture produces a 2x gap; EMA must stay near 33.3ms.
@@ -3979,7 +3947,7 @@ mod tests {
             let ts = 33_333_333 + k * 66_666_666;
             let prev = ts - 66_666_666;
             let v = compute_capture_interval_ns(
-                &mut c, false, true, ts, prev, 0, 3_000_000, 200_000, 0, 2,
+                &mut c, false, true, ts, prev, 0, 3_000_000, 200_000,
             );
             assert!((v - 33_333_333).abs() < 2_000_000, "gap {k} produced {v}");
         }
@@ -3990,7 +3958,7 @@ mod tests {
             let prev = ts;
             ts += 66_666_666;
             compute_capture_interval_ns(
-                &mut c, false, true, ts, prev, 0, 3_000_000, 200_000, 0, 2,
+                &mut c, false, true, ts, prev, 0, 3_000_000, 200_000,
             );
         }
         assert!(c.ema_ns > 55_000_000.0, "sustained slowdown ignored: {}", c.ema_ns);

@@ -69,7 +69,7 @@ Android app 通过 CMake `add_subdirectory()` 直接引用子模块中的 `frame
 - **帧生成（LSFG 4.0）**：通过 app Vulkan 会话与 framegen 内部设备
   之间的 AHardwareBuffer 共享，全程在 GPU 上运行。
 - **游戏内实时设置抽屉**：倍率（2×–8×）、flow scale（0.25–1.0）、
-  抗伪影、bypass、带 slack 调节的垂直同步对齐、节奏预设、目标 FPS 上限、
+  抗伪影、bypass、带 slack 调节的垂直同步对齐、节奏预设、
   队列深度、EMA 抖动平滑。多数参数即时重建 native 上下文；bypass / 节奏 /
   Shizuku 计时支持热应用，不会中断会话。
 - **按应用自动悬浮窗**：选定目标应用后，目标进入前台时悬浮窗自动就位。

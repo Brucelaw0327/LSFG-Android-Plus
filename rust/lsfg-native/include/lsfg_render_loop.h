@@ -48,7 +48,6 @@ typedef struct LsfgRenderLoopConfig {
     float gpu_upscale_factor;
     float gpu_sharpness;
     float gpu_strength;
-    int32_t target_fps_cap;
     float ema_alpha;
     float outlier_ratio;
     float vsync_slack_ms;
@@ -72,7 +71,7 @@ uint32_t lsfg_render_loop_get_profile_window_ns(int64_t *out, uint32_t cap);
 void lsfg_render_loop_set_bypass(int32_t bypass);
 void lsfg_render_loop_set_anti_artifacts(int32_t enabled);
 void lsfg_render_loop_set_vsync_period_ns(int64_t period_ns);
-void lsfg_render_loop_set_pacing_params(int32_t target_fps_cap, float ema_alpha,
+void lsfg_render_loop_set_pacing_params(float ema_alpha,
                                         float outlier_ratio,
                                         float vsync_slack_ms,
                                         int32_t queue_depth);

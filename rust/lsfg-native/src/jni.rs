@@ -332,7 +332,6 @@ pub unsafe extern "system" fn Java_com_lsfg_android_session_NativeBridge_initCon
     gpu_upscale_factor: JFloat,
     gpu_sharpness: JFloat,
     gpu_strength: JFloat,
-    target_fps_cap: JInt,
     ema_alpha: JFloat,
     outlier_ratio: JFloat,
     vsync_slack_ms: JFloat,
@@ -387,7 +386,6 @@ pub unsafe extern "system" fn Java_com_lsfg_android_session_NativeBridge_initCon
         gpu_upscale_factor,
         gpu_sharpness,
         gpu_strength,
-        target_fps_cap,
         ema_alpha,
         outlier_ratio,
         vsync_slack_ms,
@@ -614,14 +612,12 @@ pub extern "system" fn Java_com_lsfg_android_session_NativeBridge_setVsyncPeriod
 pub extern "system" fn Java_com_lsfg_android_session_NativeBridge_setPacingParams(
     _env: *mut JNIEnv,
     _thiz: JObject,
-    target_fps_cap: JInt,
     ema_alpha: JFloat,
     outlier_ratio: JFloat,
     vsync_slack_ms: JFloat,
     queue_depth: JInt,
 ) {
     lsfg_render_loop_set_pacing_params(
-        target_fps_cap,
         ema_alpha,
         outlier_ratio,
         vsync_slack_ms,

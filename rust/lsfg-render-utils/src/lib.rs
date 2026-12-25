@@ -82,7 +82,6 @@ fn ahb_unlock(_ahb: *mut c_void) {}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AppliedPacing {
-    pub target_fps_cap: i32,
     pub ema_alpha_micro: i64,
     pub outlier_ratio_micro: i64,
     pub vsync_slack_ns: i64,
@@ -90,21 +89,11 @@ pub struct AppliedPacing {
 }
 
 pub fn apply_pacing_params(
-    mut target_fps_cap: i32,
     mut ema_alpha: f32,
     mut outlier_ratio: f32,
     mut vsync_slack_ms: f32,
     mut queue_depth: i32,
 ) -> AppliedPacing {
-    if target_fps_cap < 0 {
-        target_fps_cap = 0;
-    }
-    if target_fps_cap > 0 && target_fps_cap < 15 {
-        target_fps_cap = 15;
-    }
-    if target_fps_cap > 240 {
-        target_fps_cap = 240;
-    }
     if ema_alpha < 0.05 || ema_alpha > 0.5 || !ema_alpha.is_finite() {
         ema_alpha = 0.125;
     }
@@ -121,7 +110,6 @@ pub fn apply_pacing_params(
         queue_depth = 6;
     }
     AppliedPacing {
-        target_fps_cap,
         ema_alpha_micro: (ema_alpha as f64 * 1_000_000.0) as i64,
         outlier_ratio_micro: (outlier_ratio as f64 * 1_000_000.0) as i64,
         vsync_slack_ns: (vsync_slack_ms as f64 * 1_000_000.0) as i64,
@@ -237,13 +225,12 @@ pub fn should_suppress_generated_frames(
 
 #[no_mangle]
 pub extern "C" fn lsfg_render_apply_pacing(
-    target_fps_cap: i32,
     ema_alpha: f32,
     outlier_ratio: f32,
     vsync_slack_ms: f32,
     queue_depth: i32,
 ) -> AppliedPacing {
-    apply_pacing_params(target_fps_cap, ema_alpha, outlier_ratio, vsync_slack_ms, queue_depth)
+    apply_pacing_params(ema_alpha, outlier_ratio, vsync_slack_ms, queue_depth)
 }
 
 #[no_mangle]
@@ -269,22 +256,19 @@ mod tests {
 
     #[test]
     fn pacing_clamps() {
-        let p = apply_pacing_params(-5, 0.01, 99.0, 0.0, 0);
-        assert_eq!(p.target_fps_cap, 0);
+        let p = apply_pacing_params(0.01, 99.0, 0.0, 0);
         assert_eq!(p.ema_alpha_micro, 125_000);
         assert_eq!(p.outlier_ratio_micro, 4_000_000);
         assert_eq!(p.vsync_slack_ns, 2_000_000);
         assert_eq!(p.queue_depth, 2);
 
-        let p = apply_pacing_params(10, 0.25, 5.0, 3.0, 10);
-        assert_eq!(p.target_fps_cap, 15);
+        let p = apply_pacing_params(0.25, 5.0, 3.0, 10);
         assert_eq!(p.ema_alpha_micro, 250_000);
         assert_eq!(p.outlier_ratio_micro, 5_000_000);
         assert_eq!(p.vsync_slack_ns, 3_000_000);
         assert_eq!(p.queue_depth, 6);
 
-        let p = apply_pacing_params(300, f32::NAN, f32::NAN, f32::NAN, 4);
-        assert_eq!(p.target_fps_cap, 240);
+        let p = apply_pacing_params(f32::NAN, f32::NAN, f32::NAN, 4);
         assert_eq!(p.ema_alpha_micro, 125_000);
         assert_eq!(p.outlier_ratio_micro, 4_000_000);
         assert_eq!(p.vsync_slack_ns, 2_000_000);

@@ -88,7 +88,7 @@ the app builds the framegen library transparently for `arm64-v8a`.
   sharing between the app's Vulkan session and framegen's internal device.
 - **Live in-game settings drawer**: multiplier (2×–8×), flow scale (0.25–1.0),
   anti-artifacts, bypass, vsync alignment with slack
-  control, pacing presets, target FPS cap, queue depth, EMA jitter smoothing.
+  control, pacing presets, queue depth, EMA jitter smoothing.
   Most parameters re-init the native context on the fly; bypass / pacing /
   Shizuku timing have hot-apply paths that don't drop the session.
 - **Automatic per-app overlay** — pick target apps and the overlay arms when
