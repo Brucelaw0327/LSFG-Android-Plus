@@ -1,5 +1,29 @@
 # 更新日志 / Changelog
 
+## v0.2.1 — ColorOS 高刷半频修复（2026-12-26）
+
+### 核心修复 / Core fix
+- **修复 ColorOS Android 17 会话中 165 → 82.5 Hz 渲染半频**：移除悬浮窗的 `Surface.setFrameRate` 投票。SurfaceFlinger 的内容帧率调度器会把 165 Hz 投票按 `ExactOrMultiple` 解析，并以 82.5 Hz（165/2）渲染速率满足它，同时保持 165 Hz vsync，导致 HUD 显示 83 且刷新率在 165 与 82.5 之间周期性振荡。移除投票后不再触发该半频路径，帧率跟随系统峰值高刷档位。
+- **HUD 显示当前刷新率、pacer 跟随当前 vsync**：移除此前为规避半频而加入的「峰值优先 / `165/83` 附标」与固定 pacer 周期逻辑，恢复实时显示与实际 vsync 对齐。
+
+### 安装 / Install
+- 签名与 v0.2.0 一致，可直接覆盖安装；需 Android 14+、Vulkan 1.1、仅 arm64-v8a。
+- 仍需自行从 Steam 正版 Lossless Scaling 获取 `lsfg-vk.dll`（测试分支）。
+
+---
+
+## v0.2.1 — ColorOS high-refresh halving fix (2026-12-26)
+
+### Core fix
+- **Fixed ColorOS Android 17 165 → 82.5 Hz render-rate halving during sessions**: removed the overlay's `Surface.setFrameRate` vote. SurfaceFlinger's `SCHEDULER_CONTENT` resolved a 165 Hz vote as `ExactOrMultiple` and satisfied it with an 82.5 Hz (165/2) render rate while keeping 165 Hz vsync, making the HUD show 83 and oscillating between 165 and 82.5 Hz. Without the vote the halving path is no longer triggered; refresh rate follows the system peak mode.
+- **HUD shows the current refresh rate and the pacer follows the live vsync**: removed the earlier peak-first / `165/83` HUD label and pinned pacer period workaround.
+
+### Install
+- Same signing key as v0.2.0, safe to install over the previous version; Android 14+, Vulkan 1.1, arm64-v8a only.
+- `lsfg-vk.dll` still must be obtained from your own Steam copy of Lossless Scaling (beta branch).
+
+---
+
 ## v0.2.0 — 纯 LSFG 4.0 / Rust 原生重写（2026-12-25）
 
 ### 核心变更 / Core changes
