@@ -1153,16 +1153,17 @@ fn compute_capture_interval_ns(
 ) -> i64 {
     if have_shizuku_cadence || have_capture_delta {
         const MIN_NS: f64 = 8.0 * 1_000_000.0;
-        const ABS_MAX_NS: f64 = 1000.0 * 1_000_000.0;
+        // A dropped-capture gap must never be able to pin the pacer to a
+        // multi-hundred-millisecond sleep. 150ms still covers genuinely slow
+        // (~6fps) sources while keeping the feedback loop bounded.
+        const ABS_MAX_NS: f64 = 150.0 * 1_000_000.0;
 
         let mut raw_ns = if have_capture_delta {
             (capture_ts_ns - prev_capture_ts_ns) as f64
         } else {
             shizuku_frame_time_ns as f64
         };
-        if raw_ns < MIN_NS {
-            raw_ns = MIN_NS;
-        }
+        raw_ns = raw_ns.clamp(MIN_NS, ABS_MAX_NS);
 
         if !cadence.ema_init {
             cadence.ema_ns = raw_ns;
@@ -1172,20 +1173,23 @@ fn compute_capture_interval_ns(
             // A gap of ~N x the established cadence means N-1 captures were
             // dropped (queue full), not that the source slowed down. Feeding
             // that gap into the EMA stretches the pacing step, which causes
-            // more drops — a positive feedback loop.
+            // more drops — a positive feedback loop. This applies to large
+            // multiples too (e.g. a touch-pause or 500ms stall at 30fps is
+            // ~15x the cadence), not just 1.5..4x.
             let multiple = (raw_ns / cadence.ema_ns).round();
-            let dropped_gap = multiple >= 1.5
-                && multiple <= 4.0
-                && (raw_ns / multiple - cadence.ema_ns).abs() <= 0.35 * cadence.ema_ns;
+            let per_frame = (raw_ns / multiple.max(1.0)).max(MIN_NS);
+            let alpha = ema_alpha_micro as f64 / 1_000_000.0;
+            let dropped_gap =
+                multiple >= 1.5 && (per_frame - cadence.ema_ns).abs() <= 0.35 * cadence.ema_ns;
             if dropped_gap {
                 cadence.consecutive_dropped_gaps += 1;
-                if cadence.consecutive_dropped_gaps >= 6 {
-                    // Sustained slower cadence: accept as genuine.
+                if cadence.consecutive_dropped_gaps >= 6 && multiple <= 4.0 {
+                    // Sustained 1.5-4x slowdown: accept as genuine source cadence.
                     cadence.ema_ns = raw_ns;
                     cadence.consecutive_dropped_gaps = 0;
                 } else {
-                    let per_frame = (raw_ns / multiple).max(MIN_NS);
-                    let alpha = ema_alpha_micro as f64 / 1_000_000.0;
+                    // Larger gaps are dropped captures / pauses, never a real
+                    // source cadence; keep the established per-frame estimate.
                     cadence.ema_ns = alpha * per_frame + (1.0 - alpha) * cadence.ema_ns;
                     raw_ns = per_frame;
                 }
@@ -1202,12 +1206,12 @@ fn compute_capture_interval_ns(
                         cadence.consecutive_outliers = 0;
                     }
                 } else {
-                    let alpha = ema_alpha_micro as f64 / 1_000_000.0;
                     cadence.ema_ns = alpha * raw_ns + (1.0 - alpha) * cadence.ema_ns;
                     cadence.consecutive_outliers = 0;
                 }
             }
         }
+        cadence.ema_ns = cadence.ema_ns.clamp(MIN_NS, ABS_MAX_NS);
 
         let mut dyn_max_ns = 2.0 * cadence.ema_ns;
         if dyn_max_ns > ABS_MAX_NS {
@@ -3831,11 +3835,13 @@ mod tests {
             &mut c, false, true, 36_000_000, 16_000_000, 0, 4_000_000, 125_000,
         );
         assert_eq!(v, 20_000_000);
-        // Spike (500ms) is an outlier, EMA unchanged -> clamped to 2*16.5ms.
+        // Spike (500ms) is a dropped-capture gap, not a real slowdown: the
+        // returned interval stays near the established cadence and never
+        // approaches the 500ms gap.
         let v = compute_capture_interval_ns(
             &mut c, false, true, 536_000_000, 36_000_000, 0, 4_000_000, 125_000,
         );
-        assert!(v <= 34_000_000 && v >= 32_000_000);
+        assert!(v <= 34_000_000 && v >= 8_000_000);
         // Fallback when no timestamps: 16ms.
         let mut c3 = CaptureCadence::new();
         assert_eq!(
@@ -3876,6 +3882,28 @@ mod tests {
             );
         }
         assert!(c.ema_ns > 55_000_000.0, "sustained slowdown ignored: {}", c.ema_ns);
+    }
+
+    #[test]
+    fn capture_interval_large_dropped_gap_does_not_self_lock() {
+        let mut c = CaptureCadence::new();
+        let step: i64 = 33_333_333;
+        assert_eq!(
+            compute_capture_interval_ns(&mut c, false, true, step, 0, 0, 3_000_000, 200_000),
+            step
+        );
+        // A 500ms pause/stall at 30fps is ~15x cadence: repeated dropped
+        // captures must not pin the EMA to a 500ms pacing sleep.
+        let mut ts = step;
+        for _ in 0..12 {
+            let prev = ts;
+            ts += 500_000_000;
+            let v = compute_capture_interval_ns(
+                &mut c, false, true, ts, prev, 0, 3_000_000, 200_000,
+            );
+            assert!(v <= 80_000_000, "large dropped gap inflated pacing to {v}ns");
+        }
+        assert!((c.ema_ns - step as f64).abs() < 10_000_000.0, "EMA poisoned: {}", c.ema_ns);
     }
 
     #[test]

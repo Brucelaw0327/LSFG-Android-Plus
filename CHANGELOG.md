@@ -1,5 +1,33 @@
 # 更新日志 / Changelog
 
+## v0.2.2 — 节奏自锁卡顿修复（2026-12-26）
+
+### 核心修复 / Core fix
+- **修复偶发总计帧率骤降到 2–5 FPS 的卡顿状态**：采集间隔 EMA 曾把丢帧/触摸暂停造成的大时间戳间隔（如 500ms）当作源帧率下降，导致 pacer 睡眠被拉长到数百毫秒并进入「丢帧 → 间隔更大 → 睡更久」的正反馈自锁，约 2 分钟后才自行恢复。现将间隔上限钳在 150ms，把大间隔按丢帧归约处理，并不再允许持续掉帧分支把未归约的间隔写入 EMA。
+- **ROOT 采集不再误用 Shizuku 计时侧信道**：ROOT 模式的 8ms 采集轮询周期不再是游戏渲染间隔，避免给节奏 EMA 注入错误的源周期。
+- **pacer 不再跟随 ColorOS VRR 半频值**：HUD 仍显示实时刷新率，但只有与屏幕支持档位匹配的速率才会推送给 native pacer；同时始终保证相邻 post 的最小 vsync 间距。
+- **减少触摸暂停时的窗口抖动**：触摸释放不再重复触发整屏 `bringToFront()` / 异步 relayout。
+
+### 安装 / Install
+- 签名与 v0.2.1 一致，可直接覆盖安装；需 Android 14+、Vulkan 1.1、仅 arm64-v8a。
+- 仍需自行从 Steam 正版 Lossless Scaling 获取 `lsfg-vk.dll`（测试分支）。
+
+---
+
+## v0.2.2 — Pacing self-lock stutter fix (2026-12-26)
+
+### Core fix
+- **Fixed intermittent stutter where total FPS collapsed to 2–5 FPS**: the capture-interval EMA treated large timestamp gaps caused by dropped captures or touch pauses (e.g. 500ms) as a genuine slowdown of the source, stretching pacer sleeps to hundreds of milliseconds and creating a self-sustaining feedback loop that only recovered after ~2 minutes. Intervals are now clamped to 150ms, large gaps are reduced as dropped captures, and the sustained-slowdown branch can no longer write an unreduced gap into the EMA.
+- **ROOT capture no longer enables the Shizuku timing side channel**: the 8ms ROOT polling period is not the game's render interval and no longer seeds the pacing EMA.
+- **Pacer no longer follows ColorOS VRR half-rate values**: the HUD still reports the live refresh rate, but only rates matching a supported panel mode are pushed to the native pacer; minimum vsync spacing between posts is now always enforced.
+- **Reduced window relayout churn on touch pause**: touch release no longer triggers a redundant full-screen `bringToFront()` / async relayout.
+
+### Install
+- Same signing key as v0.2.1, safe to install over the previous version; Android 14+, Vulkan 1.1, arm64-v8a only.
+- `lsfg-vk.dll` still must be obtained from your own Steam copy of Lossless Scaling (beta branch).
+
+---
+
 ## v0.2.1 — ColorOS 高刷半频修复（2026-12-26）
 
 ### 核心修复 / Core fix

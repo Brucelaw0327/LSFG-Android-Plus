@@ -277,17 +277,18 @@ pub fn sleep_until_vsync_aligned(
     now_ns: i64,
     mut deadline_ns: i64,
     last_posted_ns: i64,
-    slot_budget_ns: i64,
+    _slot_budget_ns: i64,
     period_ns: i64,
     slack_ns: i64,
 ) -> i64 {
+    // Always enforce a minimum spacing between posts. Gating this on
+    // `slot_budget_ns >= period_ns - slack_ns` disabled the guard exactly when
+    // output slots were shorter than a vsync (the cases most likely to land
+    // multiple posts in the same SurfaceFlinger slot).
     if period_ns > 0 {
-        let min_separated_slot = period_ns - slack_ns;
-        if slot_budget_ns >= min_separated_slot {
-            let earliest = last_posted_ns + period_ns - slack_ns;
-            if deadline_ns < earliest {
-                deadline_ns = earliest;
-            }
+        let earliest = last_posted_ns + period_ns - slack_ns;
+        if deadline_ns < earliest {
+            deadline_ns = earliest;
         }
     }
     let sleep_ns = deadline_ns.saturating_sub(now_ns);
